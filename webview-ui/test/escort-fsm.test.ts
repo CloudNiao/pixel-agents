@@ -73,7 +73,11 @@ test('escort: BALL walks from HUB to the drop-off, hands off facing the agent, r
   // 3) At the drop-off: pausing to hand off, FACING the agent's seat (UP, since faceRow 0 < row 1).
   assert.equal(ball.escort?.phase, 'atTarget');
   assert.equal(ball.dir, Direction.UP, 'BALL should face the agent (upward) while handing off');
-  assert.ok((ball.escort?.pauseTimer ?? 0) > 0, 'hand-off pause should be counting down');
+  assert.equal(
+    ball.escort?.pauseTimer,
+    ESCORT_HANDOFF_PAUSE_SEC,
+    'hand-off pause should be armed to the full duration on arrival',
+  );
 
   // 4) After the hand-off pause, BALL heads back.
   for (let i = 0; i < MAX_TICKS && ball.escort?.phase === 'atTarget'; i++) {

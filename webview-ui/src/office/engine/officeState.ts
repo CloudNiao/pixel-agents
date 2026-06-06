@@ -357,36 +357,38 @@ export class OfficeState {
   ): void {
     if (this.characters.has(id)) return;
 
+    // Tesla fork: owner/BALL = the black robot (palette 0) at the HUB command desk. This identity
+    // is INTRINSIC, so it overrides any restored palette/seat — a session first seen by older code
+    // (which gave the owner a random white palette/seat) would otherwise keep it after restore and
+    // BALL would never stand out. folderName is the LAST '-'-split segment of the project-hash dir,
+    // so `.../Agent/pixel-agents` resolves to "agents", not "Agent".
+    const isOwner = folderName === 'agents';
+
     let palette: number;
     let hueShift: number;
-    if (preferredPalette !== undefined) {
-      palette = preferredPalette;
-      hueShift = preferredHueShift ?? 0;
-    } else if (folderName === 'agents') {
-      // Tesla fork: owner/BALL = the black-white robot (palette 0).
-      // folderName is the LAST '-'-split segment of the project-hash dir, so
-      // `.../Agent/pixel-agents` resolves to "agents", not "Agent".
+    if (isOwner) {
       palette = 0;
       hueShift = 0;
+    } else if (preferredPalette !== undefined) {
+      palette = preferredPalette;
+      hueShift = preferredHueShift ?? 0;
     } else {
       const pick = this.pickDiversePalette();
       palette = pick.palette;
       hueShift = pick.hueShift;
     }
 
-    // Tesla fork: the owner/BALL is seated at the HUB command desk (top lobby), not a random desk.
-    const isOwner = folderName === 'agents';
-
-    // Try preferred seat first, then the HUB command desk (owner only), then any free seat.
+    // Seat: the owner prefers the HUB command desk; everyone else prefers their restored seat,
+    // then any free seat.
     let seatId: string | null = null;
-    if (preferredSeatId && this.seats.has(preferredSeatId)) {
+    if (isOwner) {
+      seatId = this.findFreeSeat(HUB_BOUNDS);
+    }
+    if (!seatId && preferredSeatId && this.seats.has(preferredSeatId)) {
       const seat = this.seats.get(preferredSeatId)!;
       if (!seat.assigned) {
         seatId = preferredSeatId;
       }
-    }
-    if (!seatId && isOwner) {
-      seatId = this.findFreeSeat(HUB_BOUNDS);
     }
     if (!seatId) {
       seatId = this.findFreeSeat();

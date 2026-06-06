@@ -2,7 +2,10 @@
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
     "target": "ES2023",
-    "lib": ["ES2023"],
+    // DOM is included so webview unit tests (test/**) can import office/UI modules that touch
+    // browser globals (e.g. toolUtils.defaultZoom -> window.devicePixelRatio). Additive only —
+    // vite.config.ts stays node-typed via "types": ["node"].
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "baseUrl": ".",
     "paths": {
