@@ -18,6 +18,16 @@ export const WANDER_MOVES_BEFORE_REST_MAX = 6;
 export const SEAT_REST_MIN_SEC = 120.0;
 export const SEAT_REST_MAX_SEC = 240.0;
 
+// ── Tesla fork: owner/BALL escort dispatch ───────────────────
+// BALL walks from the HUB command desk to a just-dispatched sub-agent's
+// department, pauses to "hand off" the task, then walks back.
+/** Seconds BALL stands beside the agent handing off before returning to the HUB. */
+export const ESCORT_HANDOFF_PAUSE_SEC = 1.0;
+/** Max queued escort trips — caps a big Workflow fan-out from queueing minutes of walking. */
+export const ESCORT_QUEUE_MAX = 8;
+/** Ring-search radius for a walkable drop-off tile next to the agent's (blocked) seat. */
+export const ESCORT_DROPOFF_SEARCH_RADIUS = 3;
+
 // ── Matrix Effect ────────────────────────────────────────────
 export const MATRIX_EFFECT_DURATION_SEC = 0.3;
 export const MATRIX_TRAIL_LENGTH = 6;

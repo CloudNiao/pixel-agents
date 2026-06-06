@@ -5,6 +5,8 @@ import {
   CHARACTER_HIT_HEIGHT,
   CHARACTER_SITTING_OFFSET_PX,
   DISMISS_BUBBLE_FAST_FADE_SEC,
+  ESCORT_DROPOFF_SEARCH_RADIUS,
+  ESCORT_QUEUE_MAX,
   FURNITURE_ANIM_INTERVAL_SEC,
   HUE_SHIFT_MIN_DEG,
   HUE_SHIFT_RANGE_DEG,
@@ -53,6 +55,14 @@ const DEPARTMENT_BOUNDS: Record<string, SeatBounds> = {
   SECURITY: { minCol: 31, maxCol: 44, minRow: 19, maxRow: 26 },
   DOCS: { minCol: 1, maxCol: 14, minRow: 28, maxRow: 32 },
 };
+
+/**
+ * Tesla fork: the HUB lobby (top rows, above the first department wall in the Tesla layout).
+ * The owner/BALL is seated at the command desk here rather than a random worker desk, and
+ * returns here after escorting each dispatch. Generous column span so it matches any layout
+ * width; rows 0-5 cover the lobby band. Falls back to a normal seat if the HUB has none.
+ */
+const HUB_BOUNDS: SeatBounds = { minCol: 0, maxCol: 999, minRow: 0, maxRow: 5 };
 
 /** Map a dispatched agent type/name to its office department (null = no mapping). */
 export function departmentForType(type: string | undefined | null): string | null {
@@ -352,22 +362,31 @@ export class OfficeState {
     if (preferredPalette !== undefined) {
       palette = preferredPalette;
       hueShift = preferredHueShift ?? 0;
-    } else if (folderName === 'Agent') {
+    } else if (folderName === 'agents') {
+      // Tesla fork: owner/BALL = the black-white robot (palette 0).
+      // folderName is the LAST '-'-split segment of the project-hash dir, so
+      // `.../Agent/pixel-agents` resolves to "agents", not "Agent".
       palette = 0;
-      hueShift = 0; // Tesla fork: owner/BALL = the black-white robot (palette 0)
+      hueShift = 0;
     } else {
       const pick = this.pickDiversePalette();
       palette = pick.palette;
       hueShift = pick.hueShift;
     }
 
-    // Try preferred seat first, then any free seat
+    // Tesla fork: the owner/BALL is seated at the HUB command desk (top lobby), not a random desk.
+    const isOwner = folderName === 'agents';
+
+    // Try preferred seat first, then the HUB command desk (owner only), then any free seat.
     let seatId: string | null = null;
     if (preferredSeatId && this.seats.has(preferredSeatId)) {
       const seat = this.seats.get(preferredSeatId)!;
       if (!seat.assigned) {
         seatId = preferredSeatId;
       }
+    }
+    if (!seatId && isOwner) {
+      seatId = this.findFreeSeat(HUB_BOUNDS);
     }
     if (!seatId) {
       seatId = this.findFreeSeat();
@@ -394,6 +413,7 @@ export class OfficeState {
     if (folderName) {
       ch.folderName = folderName;
     }
+    if (isOwner) ch.isOwner = true;
     if (!skipSpawnEffect) {
       ch.matrixEffect = 'spawn';
       ch.matrixEffectTimer = 0;
@@ -583,11 +603,62 @@ export class OfficeState {
       }
     }
 
+    // Tesla fork: have the owner/BALL escort this new agent — walk from the HUB command desk to
+    // the agent's department desk, hand off, then return. Only the owner escorts, and only when
+    // the agent has a department seat to walk to (unknown types stand by the parent — no trip).
+    if (parentCh?.isOwner && ch.seatId) {
+      const seat = this.seats.get(ch.seatId);
+      if (seat) {
+        const dropOff = this.nearestWalkableTo(seat.seatCol, seat.seatRow);
+        if (dropOff)
+          this.enqueueEscort(parentAgentId, dropOff.col, dropOff.row, seat.seatCol, seat.seatRow);
+      }
+    }
+
     this.characters.set(id, ch);
 
     this.subagentIdMap.set(key, id);
     this.subagentMeta.set(id, { parentAgentId, parentToolId });
     return id;
+  }
+
+  /**
+   * Tesla fork: queue an escort destination for the owner/BALL. The FSM (`updateEscort`) walks
+   * BALL there, pauses, then returns to the HUB. De-duplicates against the in-progress and
+   * queued targets, and caps the queue so a large Workflow fan-out can't enqueue minutes of walking.
+   */
+  private enqueueEscort(
+    parentId: number,
+    col: number,
+    row: number,
+    faceCol: number,
+    faceRow: number,
+  ): void {
+    const parent = this.characters.get(parentId);
+    if (!parent || !parent.isOwner) return;
+    if (parent.escort && parent.escort.targetCol === col && parent.escort.targetRow === row) return;
+    parent.escortQueue = parent.escortQueue ?? [];
+    if (parent.escortQueue.some((d) => d.col === col && d.row === row)) return;
+    if (parent.escortQueue.length >= ESCORT_QUEUE_MAX) return;
+    parent.escortQueue.push({ col, row, faceCol, faceRow });
+  }
+
+  /**
+   * Tesla fork: ring-search outward for the nearest walkable tile to a (typically blocked) seat
+   * tile — the escort drop-off spot beside the dispatched agent. Returns null if none within range.
+   */
+  private nearestWalkableTo(col: number, row: number): { col: number; row: number } | null {
+    for (let radius = 1; radius <= ESCORT_DROPOFF_SEARCH_RADIUS; radius++) {
+      for (let dr = -radius; dr <= radius; dr++) {
+        for (let dc = -radius; dc <= radius; dc++) {
+          if (Math.abs(dc) !== radius && Math.abs(dr) !== radius) continue; // ring perimeter only
+          const c = col + dc;
+          const r = row + dr;
+          if (isWalkable(c, r, this.tileMap, this.blockedTiles)) return { col: c, row: r };
+        }
+      }
+    }
+    return null;
   }
 
   /** Remove a specific sub-agent character and free its seat */
@@ -669,8 +740,11 @@ export class OfficeState {
         // Sentinel -1: signals turn just ended, skip next seat rest timer.
         // Prevents the WALK handler from setting a 2-4 min rest on arrival.
         ch.seatTimer = -1;
-        ch.path = [];
-        ch.moveProgress = 0;
+        // Tesla fork: don't interrupt an in-progress escort errand — it runs to completion.
+        if (!ch.escort) {
+          ch.path = [];
+          ch.moveProgress = 0;
+        }
       }
       this.rebuildFurnitureInstances();
     }

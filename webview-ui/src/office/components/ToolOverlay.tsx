@@ -38,8 +38,11 @@ interface ToolOverlayProps {
 /** Tesla fork: name shown above the user's OWN character (the orchestrator session). */
 const OWNER_NAME = 'BALL';
 /** Only the top-level session whose project folder matches this is "you" (gets OWNER_NAME).
- *  Other top-level sessions show their own project (folderName) instead. */
-const OWNER_PROJECT = 'Agent';
+ *  Other top-level sessions show their own project (folderName) instead.
+ *  NOTE: folderName is derived by folderNameFromProjectDir() = the LAST '-'-split
+ *  segment of the Claude project-hash dir, so `.../Agent/pixel-agents` resolves to
+ *  "agents" (pixel-agents → pixel + agents), NOT "Agent". */
+const OWNER_PROJECT = 'agents';
 
 /** Derive a short human-readable activity string from tools/status */
 function getActivityText(

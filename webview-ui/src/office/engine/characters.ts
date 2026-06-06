@@ -1,4 +1,5 @@
 import {
+  ESCORT_HANDOFF_PAUSE_SEC,
   SEAT_REST_MAX_SEC,
   SEAT_REST_MIN_SEC,
   TYPE_FRAME_DURATION_SEC,
@@ -43,6 +44,157 @@ function directionBetween(
   if (dc < 0) return Direction.LEFT;
   if (dr > 0) return Direction.DOWN;
   return Direction.UP;
+}
+
+/**
+ * Advance the character one frame along `ch.path` (the shared walk-stepping used by both the
+ * normal WALK state and the escort errand). Returns true once the path is exhausted (arrived).
+ */
+function stepAlongPath(ch: Character, dt: number): boolean {
+  if (ch.path.length === 0) {
+    const center = tileCenter(ch.tileCol, ch.tileRow);
+    ch.x = center.x;
+    ch.y = center.y;
+    return true;
+  }
+  const nextTile = ch.path[0];
+  ch.dir = directionBetween(ch.tileCol, ch.tileRow, nextTile.col, nextTile.row);
+  ch.moveProgress += (WALK_SPEED_PX_PER_SEC / TILE_SIZE) * dt;
+  const fromCenter = tileCenter(ch.tileCol, ch.tileRow);
+  const toCenter = tileCenter(nextTile.col, nextTile.row);
+  const t = Math.min(ch.moveProgress, 1);
+  ch.x = fromCenter.x + (toCenter.x - fromCenter.x) * t;
+  ch.y = fromCenter.y + (toCenter.y - fromCenter.y) * t;
+  if (ch.moveProgress >= 1) {
+    ch.tileCol = nextTile.col;
+    ch.tileRow = nextTile.row;
+    ch.x = toCenter.x;
+    ch.y = toCenter.y;
+    ch.path.shift();
+    ch.moveProgress = 0;
+  }
+  return ch.path.length === 0;
+}
+
+/**
+ * Tesla fork: service the owner/BALL escort errand — walk from the HUB command desk to a
+ * just-dispatched sub-agent's department, pause to "hand off" the task, then walk back to the
+ * HUB seat. Runs BEFORE the normal FSM and returns true while an errand is in progress, so the
+ * normal `isActive → return to seat` logic can't yank BALL back mid-walk. Intentionally
+ * decoupled from `isActive`: the errand always runs to completion (BALL finishes the drop-off
+ * and walks home) and only then does the normal FSM resume — sit if still active, wander if idle.
+ *
+ * `escortQueue` holds the destinations enqueued by `OfficeState.addSubagent`; each is a walkable
+ * tile NEXT TO the agent's seat (the seat tile itself is blocked for non-owners).
+ */
+function updateEscort(
+  ch: Character,
+  dt: number,
+  seats: Map<string, Seat>,
+  tileMap: TileTypeVal[][],
+  blockedTiles: Set<string>,
+): boolean {
+  // Begin the next queued errand when none is in progress.
+  if (!ch.escort) {
+    if (!ch.escortQueue || ch.escortQueue.length === 0) return false;
+    const dest = ch.escortQueue.shift()!;
+    ch.escort = {
+      phase: 'toTarget',
+      targetCol: dest.col,
+      targetRow: dest.row,
+      faceCol: dest.faceCol,
+      faceRow: dest.faceRow,
+      pauseTimer: 0,
+    };
+    ch.path = findPath(ch.tileCol, ch.tileRow, dest.col, dest.row, tileMap, blockedTiles);
+    ch.moveProgress = 0;
+    ch.state = CharacterState.WALK;
+    ch.frame = 0;
+    ch.frameTimer = 0;
+  }
+
+  // Walk-cycle animation for the two moving phases.
+  if (ch.escort.phase !== 'atTarget' && ch.frameTimer >= WALK_FRAME_DURATION_SEC) {
+    ch.frameTimer -= WALK_FRAME_DURATION_SEC;
+    ch.frame = (ch.frame + 1) % 4;
+  }
+
+  switch (ch.escort.phase) {
+    case 'toTarget': {
+      // Re-path if the path was cleared externally (e.g. setAgentActive on turn-end) but we
+      // have not yet arrived — keeps the errand robust against path resets.
+      if (
+        ch.path.length === 0 &&
+        (ch.tileCol !== ch.escort.targetCol || ch.tileRow !== ch.escort.targetRow)
+      ) {
+        ch.path = findPath(
+          ch.tileCol,
+          ch.tileRow,
+          ch.escort.targetCol,
+          ch.escort.targetRow,
+          tileMap,
+          blockedTiles,
+        );
+      }
+      if (stepAlongPath(ch, dt)) {
+        // Arrived (or unreachable) — turn to face the agent's seat and hold to hand off the task.
+        ch.escort.phase = 'atTarget';
+        ch.escort.pauseTimer = ESCORT_HANDOFF_PAUSE_SEC;
+        ch.dir = directionBetween(ch.tileCol, ch.tileRow, ch.escort.faceCol, ch.escort.faceRow);
+        ch.frame = 0;
+        ch.frameTimer = 0;
+      }
+      break;
+    }
+    case 'atTarget': {
+      ch.frame = 0; // standing pose while handing off
+      ch.escort.pauseTimer -= dt;
+      if (ch.escort.pauseTimer <= 0) {
+        // Head back to the HUB command desk.
+        ch.escort.phase = 'returning';
+        const home = ch.seatId ? seats.get(ch.seatId) : null;
+        ch.path = home
+          ? findPath(ch.tileCol, ch.tileRow, home.seatCol, home.seatRow, tileMap, blockedTiles)
+          : [];
+        ch.moveProgress = 0;
+        ch.state = CharacterState.WALK;
+        ch.frame = 0;
+        ch.frameTimer = 0;
+      }
+      break;
+    }
+    case 'returning': {
+      const home = ch.seatId ? seats.get(ch.seatId) : null;
+      if (
+        ch.path.length === 0 &&
+        home &&
+        (ch.tileCol !== home.seatCol || ch.tileRow !== home.seatRow)
+      ) {
+        ch.path = findPath(
+          ch.tileCol,
+          ch.tileRow,
+          home.seatCol,
+          home.seatRow,
+          tileMap,
+          blockedTiles,
+        );
+      }
+      if (stepAlongPath(ch, dt)) {
+        // Home (or stuck) — end the errand; the normal FSM takes over next frame.
+        ch.escort = null;
+        if (home && ch.tileCol === home.seatCol && ch.tileRow === home.seatRow) {
+          ch.state = CharacterState.TYPE;
+          ch.dir = home.facingDir;
+        } else {
+          ch.state = CharacterState.IDLE;
+        }
+        ch.frame = 0;
+        ch.frameTimer = 0;
+      }
+      break;
+    }
+  }
+  return true;
 }
 
 export function createCharacter(
@@ -97,6 +249,9 @@ export function updateCharacter(
   blockedTiles: Set<string>,
 ): void {
   ch.frameTimer += dt;
+
+  // Tesla fork: an in-progress owner/BALL escort errand takes priority over the normal FSM.
+  if (updateEscort(ch, dt, seats, tileMap, blockedTiles)) return;
 
   switch (ch.state) {
     case CharacterState.TYPE: {

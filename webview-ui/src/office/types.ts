@@ -181,6 +181,24 @@ export interface Character {
   /** Workspace folder name (only set for multi-root workspaces) */
   folderName?: string;
 
+  // -- Tesla fork: owner/BALL escort dispatch --
+  /** True for the owner/BALL session — seated at the HUB command desk and escorts dispatches. */
+  isOwner?: boolean;
+  /** Pending escort destinations: `col,row` = walkable drop-off tile, `faceCol,faceRow` = agent's seat. */
+  escortQueue?: Array<{ col: number; row: number; faceCol: number; faceRow: number }>;
+  /** In-progress escort errand: walk to the dispatched agent, hand off, return to the HUB. */
+  escort?: {
+    phase: 'toTarget' | 'atTarget' | 'returning';
+    /** Drop-off tile next to the agent — walked TO in toTarget. */
+    targetCol: number;
+    targetRow: number;
+    /** The agent's seat tile — what BALL turns to face while handing off. */
+    faceCol: number;
+    faceRow: number;
+    /** Countdown while standing beside the agent handing off (atTarget phase). */
+    pauseTimer: number;
+  } | null;
+
   // -- Agent Teams --
   /** Team name this agent belongs to */
   teamName?: string;
