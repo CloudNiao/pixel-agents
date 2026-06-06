@@ -25,6 +25,7 @@ export class WebSocketTransport implements MessageTransport {
     this.ws = new WebSocket(this.url);
 
     this.ws.onopen = () => {
+      const wasReconnect = this.reconnectAttempts > 0;
       this.reconnectAttempts = 0;
       console.log('[Transport] WebSocket connected');
       // Flush any messages queued while connecting
@@ -32,6 +33,15 @@ export class WebSocketTransport implements MessageTransport {
         this.ws!.send(JSON.stringify(msg));
       }
       this.pendingMessages = [];
+      // On RECONNECT, re-request the state snapshot. The app sends `webviewReady`
+      // only once at mount, so a socket dropped by a server restart would otherwise
+      // come back blind to already-existing agents (receiving only future events).
+      // Re-sending keeps long-open clients (e.g. an iPad left open across a server
+      // restart) in sync. First connect is covered by the app's mount-time send,
+      // so we skip it here to avoid a duplicate snapshot.
+      if (wasReconnect) {
+        this.ws!.send(JSON.stringify({ type: 'webviewReady' }));
+      }
     };
 
     this.ws.onmessage = (e: MessageEvent) => {

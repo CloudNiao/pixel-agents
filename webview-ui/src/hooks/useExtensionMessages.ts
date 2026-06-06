@@ -20,6 +20,8 @@ export interface SubagentCharacter {
   parentAgentId: number;
   parentToolId: string;
   label: string;
+  /** Tesla fork: the dispatched agent type (e.g. security-reviewer) shown as an identity label */
+  agentType?: string;
 }
 
 interface FurnitureAsset {
@@ -277,10 +279,21 @@ export function useExtensionMessages(
         const runInBackground = msg.runInBackground as boolean | undefined;
         if (isSubagentToolName(toolName) && !runInBackground) {
           const label = status.startsWith('Subtask:') ? status.slice('Subtask:'.length).trim() : '';
-          const subId = os.addSubagent(id, toolId);
+          // Tesla fork: pass the dispatched subagent_type so the office can seat it in its department.
+          const subagentType = msg.subagentType as string | undefined;
+          const subId = os.addSubagent(id, toolId, subagentType);
           setSubagentCharacters((prev) => {
             if (prev.some((s) => s.id === subId)) return prev;
-            return [...prev, { id: subId, parentAgentId: id, parentToolId: toolId, label }];
+            return [
+              ...prev,
+              {
+                id: subId,
+                parentAgentId: id,
+                parentToolId: toolId,
+                label,
+                agentType: subagentType,
+              },
+            ];
           });
         }
       } else if (msg.type === 'agentToolDone') {

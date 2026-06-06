@@ -157,6 +157,12 @@ export function processTranscriptLine(
             const isSubagentSpawn = isSubagentTool(toolName);
             if (!agent.hookDelivered || isSubagentSpawn) {
               const runInBackground = isSubagentSpawn && block.input?.run_in_background === true;
+              // Tesla fork: carry the dispatched subagent_type so the webview can seat
+              // the sub-agent in its matching department (security-reviewer -> SECURITY, etc.)
+              const subagentType =
+                isSubagentSpawn && typeof block.input?.subagent_type === 'string'
+                  ? (block.input.subagent_type as string)
+                  : undefined;
               agents.broadcast({
                 type: 'agentToolStart',
                 id: agentId,
@@ -165,6 +171,7 @@ export function processTranscriptLine(
                 toolName,
                 permissionActive: agent.permissionSent,
                 runInBackground,
+                subagentType,
               });
             }
           }

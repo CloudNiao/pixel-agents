@@ -34,6 +34,73 @@ import { CharacterState, Direction, MATRIX_EFFECT_DURATION, TILE_SIZE } from '..
 import { createCharacter, updateCharacter } from './characters.js';
 import { matrixEffectSeeds } from './matrixEffect.js';
 
+/**
+ * Tesla fork: department seat regions, matching the Tesla office layout
+ * (pixel-agents-scifi-pack/gen-office.js). A dispatched sub-agent is seated in
+ * the department that matches its agent type, so it walks to the right room.
+ */
+interface SeatBounds {
+  minCol: number;
+  maxCol: number;
+  minRow: number;
+  maxRow: number;
+}
+const DEPARTMENT_BOUNDS: Record<string, SeatBounds> = {
+  ENGINEERING: { minCol: 1, maxCol: 22, minRow: 6, maxRow: 17 },
+  REVIEW: { minCol: 24, maxCol: 44, minRow: 6, maxRow: 17 },
+  QA: { minCol: 1, maxCol: 14, minRow: 19, maxRow: 26 },
+  OPS: { minCol: 16, maxCol: 29, minRow: 19, maxRow: 26 },
+  SECURITY: { minCol: 31, maxCol: 44, minRow: 19, maxRow: 26 },
+  DOCS: { minCol: 1, maxCol: 14, minRow: 28, maxRow: 32 },
+};
+
+/** Map a dispatched agent type/name to its office department (null = no mapping). */
+export function departmentForType(type: string | undefined | null): string | null {
+  if (!type) return null;
+  const t = type.toLowerCase();
+  if (t.includes('security') || t.includes('emv') || t.includes('pci')) return 'SECURITY';
+  // OPS / Release / Reliability: build, CI/CD, observability, performance, debugging
+  if (
+    t.includes('gradle') ||
+    t.includes('ci-cd') ||
+    t.includes('observ') ||
+    t.includes('performance') ||
+    t.includes('profiler') ||
+    t.includes('debug') ||
+    t.includes('mantra')
+  )
+    return 'OPS';
+  if (t.includes('test') || t.includes('e2e') || t.includes('verifier')) return 'QA';
+  // DOCS includes post-mortem / RCA (it authors documents)
+  if (t.includes('doc') || t.includes('tour') || t.includes('mermaid') || t.includes('mortem'))
+    return 'DOCS';
+  if (
+    t.endsWith('-impl') ||
+    t.includes('scaffold') ||
+    t.includes('pax-hardware') ||
+    t.includes('network') ||
+    t.includes('architecture-impl') ||
+    t.includes('wiring') ||
+    t.includes('ui-impl')
+  )
+    return 'ENGINEERING';
+  if (
+    t.includes('review') ||
+    t.includes('audit') ||
+    t.includes('scrutin') ||
+    t.includes('coroutines') ||
+    t.includes('patterns') ||
+    t.includes('room') ||
+    t.includes('adr') ||
+    t.includes('click') ||
+    t.includes('context') ||
+    t.includes('production') ||
+    t.includes('clean')
+  )
+    return 'REVIEW';
+  return null;
+}
+
 export class OfficeState {
   layout: OfficeLayout;
   tileMap: TileTypeVal[][];
@@ -174,7 +241,7 @@ export class OfficeState {
     return result;
   }
 
-  private findFreeSeat(): string | null {
+  private findFreeSeat(bounds?: SeatBounds): string | null {
     // Build set of tiles occupied by electronics (PCs, monitors, etc.)
     const electronicsTiles = new Set<string>();
     for (const item of this.layout.furniture) {
@@ -192,6 +259,15 @@ export class OfficeState {
     const otherSeats: string[] = [];
     for (const [uid, seat] of this.seats) {
       if (seat.assigned) continue;
+      // Tesla fork: when seating by department, only consider seats inside its room.
+      if (
+        bounds &&
+        (seat.seatCol < bounds.minCol ||
+          seat.seatCol > bounds.maxCol ||
+          seat.seatRow < bounds.minRow ||
+          seat.seatRow > bounds.maxRow)
+      )
+        continue;
 
       // Check if this seat faces electronics (same logic as auto-state detection)
       let facesPC = false;
@@ -245,12 +321,13 @@ export class OfficeState {
       if (ch.isSubagent) continue;
       if (ch.palette < paletteCount) counts[ch.palette]++;
     }
-    const minCount = Math.min(...counts);
-    // Available = palettes at the minimum count (least used)
+    // Tesla fork: reserve palette 0 (black-white robot) for the owner/BALL only;
+    // every other agent draws from the white robots (palettes 1..N).
+    let minCount = Infinity;
+    for (let i = 1; i < paletteCount; i++) if (counts[i] < minCount) minCount = counts[i];
     const available: number[] = [];
-    for (let i = 0; i < paletteCount; i++) {
-      if (counts[i] === minCount) available.push(i);
-    }
+    for (let i = 1; i < paletteCount; i++) if (counts[i] === minCount) available.push(i);
+    if (available.length === 0) available.push(1);
     const palette = available[Math.floor(Math.random() * available.length)];
     // First round (minCount === 0): no hue shift. Subsequent rounds: random ≥45°.
     let hueShift = 0;
@@ -275,6 +352,9 @@ export class OfficeState {
     if (preferredPalette !== undefined) {
       palette = preferredPalette;
       hueShift = preferredHueShift ?? 0;
+    } else if (folderName === 'Agent') {
+      palette = 0;
+      hueShift = 0; // Tesla fork: owner/BALL = the black-white robot (palette 0)
     } else {
       const pick = this.pickDiversePalette();
       palette = pick.palette;
@@ -432,15 +512,20 @@ export class OfficeState {
     return true;
   }
 
-  /** Create a sub-agent character with the parent's palette. Returns the sub-agent ID. */
-  addSubagent(parentAgentId: number, parentToolId: string): number {
+  /** Create a sub-agent character with the parent's palette. Returns the sub-agent ID.
+   *  Tesla fork: if `subagentType` maps to a department, the sub-agent is given a free
+   *  seat in that room — it spawns next to its parent (the dispatcher) and then walks
+   *  to its own department to work. */
+  addSubagent(parentAgentId: number, parentToolId: string, subagentType?: string): number {
     const key = `${parentAgentId}:${parentToolId}`;
     if (this.subagentIdMap.has(key)) return this.subagentIdMap.get(key)!;
 
     const id = this.nextSubagentId--;
     const parentCh = this.characters.get(parentAgentId);
-    const palette = parentCh ? parentCh.palette : 0;
-    const hueShift = parentCh ? parentCh.hueShift : 0;
+    // Tesla fork: sub-agents are always WHITE robots (don't inherit BALL's black palette 0).
+    const palette =
+      parentCh && parentCh.palette !== 0 ? parentCh.palette : this.pickDiversePalette().palette;
+    const hueShift = parentCh && parentCh.palette !== 0 ? parentCh.hueShift : 0;
 
     // Find the closest walkable tile to the parent, avoiding tiles occupied by other characters
     const parentCol = parentCh ? parentCh.tileCol : 0;
@@ -480,6 +565,24 @@ export class OfficeState {
     ch.matrixEffect = 'spawn';
     ch.matrixEffectTimer = 0;
     ch.matrixEffectSeeds = matrixEffectSeeds();
+
+    // Tesla fork: seat the sub-agent in the department that matches its type, so it
+    // walks from the dispatcher to its own room. IDLE state lets the FSM pathfind there
+    // (once the spawn effect finishes). Falls back to standing near the parent if the
+    // department is unknown or full.
+    const dept = departmentForType(subagentType);
+    if (dept) {
+      const seatId = this.findFreeSeat(DEPARTMENT_BOUNDS[dept]);
+      if (seatId) {
+        const seat = this.seats.get(seatId);
+        if (seat) {
+          seat.assigned = true;
+          ch.seatId = seatId;
+          ch.state = CharacterState.IDLE;
+        }
+      }
+    }
+
     this.characters.set(id, ch);
 
     this.subagentIdMap.set(key, id);

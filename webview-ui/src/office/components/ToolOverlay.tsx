@@ -35,6 +35,12 @@ interface ToolOverlayProps {
   alwaysShowOverlay: boolean;
 }
 
+/** Tesla fork: name shown above the user's OWN character (the orchestrator session). */
+const OWNER_NAME = 'BALL';
+/** Only the top-level session whose project folder matches this is "you" (gets OWNER_NAME).
+ *  Other top-level sessions show their own project (folderName) instead. */
+const OWNER_PROJECT = 'Agent';
+
 /** Derive a short human-readable activity string from tools/status */
 function getActivityText(
   agentId: number,
@@ -126,13 +132,13 @@ export function ToolOverlay({
           (deviceOffsetY + (ch.y + sittingOffset - TOOL_OVERLAY_VERTICAL_OFFSET) * zoom) / dpr;
 
         // Get activity text
+        const sub = isSub ? subagentCharacters.find((s) => s.id === id) : undefined;
         const subHasPermission = isSub && ch.bubbleType === 'permission';
         let activityText: string;
         if (isSub) {
           if (subHasPermission) {
             activityText = 'Needs approval';
           } else {
-            const sub = subagentCharacters.find((s) => s.id === id);
             activityText = sub ? sub.label : 'Subtask';
           }
         } else {
@@ -152,12 +158,18 @@ export function ToolOverlay({
           dotColor = 'var(--color-status-active)';
         }
 
-        // Team info
+        // Team info / identity (Tesla fork)
         const isTeamAgent = !!ch.teamName;
         const teamRoleLabel = ch.isTeamLead ? 'LEAD' : ch.agentName || null;
+        // Identity line: team role > sub-agent type > "BALL" for YOUR session > project name for other sessions
+        const isOwnerSession = !isSub && !ch.teamName && ch.folderName === OWNER_PROJECT;
+        const roleLabel =
+          teamRoleLabel ||
+          sub?.agentType ||
+          (isOwnerSession ? OWNER_NAME : !isSub ? ch.folderName || null : null);
         const totalTokens = ch.inputTokens + ch.outputTokens;
         const tokenRatio = totalTokens / MAX_CONTEXT_TOKENS;
-        const hasExtraLines = !!(ch.folderName || teamRoleLabel);
+        const hasExtraLines = !!(ch.folderName || roleLabel);
 
         return (
           <div
@@ -179,7 +191,7 @@ export function ToolOverlay({
                 />
               )}
               <div className="flex flex-col gap-0 overflow-hidden">
-                {teamRoleLabel && (
+                {roleLabel && (
                   <span
                     className="overflow-hidden text-ellipsis block leading-none"
                     style={{
@@ -188,7 +200,7 @@ export function ToolOverlay({
                       fontWeight: ch.isTeamLead ? 'bold' : undefined,
                     }}
                   >
-                    {teamRoleLabel}
+                    {roleLabel}
                   </span>
                 )}
                 <span
@@ -200,7 +212,7 @@ export function ToolOverlay({
                 >
                   {activityText}
                 </span>
-                {ch.folderName && (
+                {ch.folderName && ch.folderName !== roleLabel && (
                   <span className="text-2xs leading-none overflow-hidden text-ellipsis block">
                     {ch.folderName}
                   </span>

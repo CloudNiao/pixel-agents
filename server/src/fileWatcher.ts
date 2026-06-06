@@ -1011,7 +1011,118 @@ export function startExternalSessionScanning(
         persistAgents,
       );
     }
+    // Tesla fork: surface Workflow-tool agents (they live in a separate
+    // subagents/workflows/ transcript dir) as sub-agents of their orchestrator.
+    scanWorkflowSubagents(agents);
   }, EXTERNAL_SCAN_INTERVAL_MS);
+}
+
+// ── Tesla fork: Workflow-agent visibility ───────────────────────────────────
+// The Workflow tool writes each spawned agent to
+//   <projectDir>/<sessionId>/subagents/workflows/wf_*/agent-<id>.jsonl
+// (+ a .meta.json holding {"agentType":"..."}). The normal scanners never look
+// there, so workflow agents were invisible. This scanner maps each one to a
+// sub-agent character of its (tracked) orchestrator session — reusing the
+// existing agentToolStart/subagentClear path so dept-seating + identity labels
+// apply. Despawns on file disappearance or after the transcript goes idle.
+const WORKFLOW_AGENT_IDLE_TICKS = 6; // ~18s of no JSONL growth -> treat as finished
+const WORKFLOW_AGENT_MAX_AGE_MS = 120_000; // only surface agents whose transcript is fresh (<2min)
+const knownWorkflowAgents = new Map<
+  string,
+  { parentId: number; toolId: string; mtime: number; idleTicks: number; done: boolean }
+>();
+
+function scanWorkflowSubagents(agents: AgentStateStore): void {
+  const seen = new Set<string>();
+  for (const [agentId, agent] of agents) {
+    if (agent.leadAgentId !== undefined) continue; // only orchestrator/top-level sessions
+    if (!agent.sessionId || !agent.projectDir) continue;
+    const wfRoot = path.join(agent.projectDir, agent.sessionId, 'subagents', 'workflows');
+    let wfDirs: fs.Dirent[];
+    try {
+      wfDirs = fs.readdirSync(wfRoot, { withFileTypes: true }).filter((e) => e.isDirectory());
+    } catch {
+      continue; // no workflows for this session
+    }
+    for (const d of wfDirs) {
+      const wfDir = path.join(wfRoot, d.name);
+      let files: string[];
+      try {
+        files = fs.readdirSync(wfDir).filter((f) => f.startsWith('agent-') && f.endsWith('.jsonl'));
+      } catch {
+        continue;
+      }
+      for (const f of files) {
+        const file = path.join(wfDir, f);
+        const metaPath = file.replace(/\.jsonl$/, '.meta.json');
+        let agentType: string | undefined;
+        try {
+          agentType = JSON.parse(fs.readFileSync(metaPath, 'utf-8')).agentType;
+        } catch {
+          continue; // no meta yet -> not a ready workflow agent; skip this tick
+        }
+        seen.add(file);
+        let stat: fs.Stats;
+        try {
+          stat = fs.statSync(file);
+        } catch {
+          continue;
+        }
+        const existing = knownWorkflowAgents.get(file);
+        if (!existing) {
+          if (Date.now() - stat.mtimeMs > WORKFLOW_AGENT_MAX_AGE_MS) {
+            // finished long ago (stale transcript) — register as done; never spawn a dead character
+            knownWorkflowAgents.set(file, {
+              parentId: agentId,
+              toolId: '',
+              mtime: stat.mtimeMs,
+              idleTicks: 0,
+              done: true,
+            });
+            continue;
+          }
+          const toolId = 'wf-' + f.replace(/^agent-/, '').replace(/\.jsonl$/, '');
+          console.log(`[Pixel Agents] Workflow agent surfaced: ${agentType} -> parent ${agentId}`);
+          agents.broadcast({
+            type: 'agentToolStart',
+            id: agentId,
+            toolId,
+            status: `Subtask: ${agentType ?? 'workflow'}`,
+            toolName: 'Task',
+            subagentType: agentType,
+            runInBackground: false,
+          });
+          knownWorkflowAgents.set(file, {
+            parentId: agentId,
+            toolId,
+            mtime: stat.mtimeMs,
+            idleTicks: 0,
+            done: false,
+          });
+        } else if (!existing.done) {
+          if (stat.mtimeMs !== existing.mtime) {
+            existing.mtime = stat.mtimeMs;
+            existing.idleTicks = 0;
+          } else if (++existing.idleTicks >= WORKFLOW_AGENT_IDLE_TICKS) {
+            agents.broadcast({
+              type: 'subagentClear',
+              id: existing.parentId,
+              parentToolId: existing.toolId,
+            });
+            existing.done = true;
+          }
+        }
+      }
+    }
+  }
+  // Files that vanished (workflow cleaned up) -> despawn + forget.
+  for (const [file, info] of knownWorkflowAgents) {
+    if (seen.has(file)) continue;
+    if (!info.done) {
+      agents.broadcast({ type: 'subagentClear', id: info.parentId, parentToolId: info.toolId });
+    }
+    knownWorkflowAgents.delete(file);
+  }
 }
 
 /** Scan a single project dir for external sessions. */
