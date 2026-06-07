@@ -113,10 +113,11 @@ export function ToolOverlay({
   const hoveredId = officeState.hoveredAgentId;
 
   // All character IDs. Ambient standing-by characters (owner/BALL + department staff) aren't in the
-  // React `agents` list (they're not terminals), so add them explicitly for the hover/select label.
+  // React `agents` list (they're not terminals), so add them explicitly — when "Always Show Labels"
+  // is on (so the toggle covers them too) or when they're hovered/selected.
   const allIds = [...agents, ...subagentCharacters.map((s) => s.id)];
   for (const ambientId of officeState.getAmbientIds()) {
-    if (ambientId !== selectedId && ambientId !== hoveredId) continue;
+    if (!alwaysShowOverlay && ambientId !== selectedId && ambientId !== hoveredId) continue;
     if (!allIds.includes(ambientId)) allIds.push(ambientId);
   }
 
