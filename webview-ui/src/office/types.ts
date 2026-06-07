@@ -184,6 +184,15 @@ export interface Character {
   // -- Tesla fork: owner/BALL escort dispatch --
   /** True for the owner/BALL session — seated at the HUB command desk and escorts dispatches. */
   isOwner?: boolean;
+  /**
+   * True while this is the AMBIENT owner/BALL — the standing-by BALL shown at the HUB desk before
+   * any terminal exists. It is not bound to a terminal (clicks don't focus one), not persisted, and
+   * has no close button. Promoted to a real agent (isAmbient cleared) when the orchestrator session
+   * actually starts.
+   */
+  isAmbient?: boolean;
+  /** Department an ambient staffer is stationed in (e.g. 'ENGINEERING'). Only set on ambient staff. */
+  department?: string;
   /** Pending escort destinations: `col,row` = walkable drop-off tile, `faceCol,faceRow` = agent's seat. */
   escortQueue?: Array<{ col: number; row: number; faceCol: number; faceRow: number }>;
   /** In-progress escort errand: walk to the dispatched agent, hand off, return to the HUB. */

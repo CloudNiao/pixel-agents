@@ -1,9 +1,27 @@
+import { spawn } from 'node:child_process';
+import * as os from 'node:os';
+import * as path from 'node:path';
+
 import type { AgentRuntime } from './agentRuntime.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import type { LoadedAssets, LoadedCharacterSprites } from './assetLoader.js';
 import { readConfig, writeConfig } from './configPersistence.js';
 import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
 import { claudeProvider } from './providers/index.js';
+
+/** Open a folder in the OS file manager (best-effort, cross-platform). */
+function openInFileManager(dir: string): void {
+  const cmd =
+    process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
+  try {
+    // Args array (no shell) — `dir` is server-derived, but this still avoids any shell parsing.
+    const child = spawn(cmd, [dir], { detached: true, stdio: 'ignore' });
+    child.on('error', (err) => console.error('[Pixel Agents] openSessionsFolder failed:', err));
+    child.unref();
+  } catch (err) {
+    console.error('[Pixel Agents] openSessionsFolder failed:', err);
+  }
+}
 
 type WsSend = (message: Record<string, unknown>) => void;
 
@@ -122,9 +140,29 @@ export function handleClientMessage(
       break;
     }
 
+    case 'importLayout': {
+      // Standalone: the browser already read the file and sent the layout. Persist it, then
+      // broadcast `layoutLoaded` to every client so the office updates live (reuses the normal
+      // layoutLoaded path — rebuild, re-seat, re-staff). VS Code sends no payload (handled there).
+      const layout = msg.layout as Record<string, unknown> | undefined;
+      if (layout && (layout as { version?: number }).version === 1 && Array.isArray(layout.tiles)) {
+        writeLayoutToFile(layout);
+        store.broadcast({ type: 'layoutLoaded', layout });
+      }
+      break;
+    }
+
+    case 'openSessionsFolder': {
+      // Open the current project's Claude session dir (where the JSONL transcripts live).
+      const dirs = claudeProvider.getSessionDirs?.(process.cwd()) ?? [];
+      const target = dirs[0] ?? path.join(os.homedir(), '.claude', 'projects');
+      openInFileManager(target);
+      break;
+    }
+
     default:
-      // focusAgent, exportLayout, importLayout
-      // require IDE-specific handling (not yet implemented for standalone)
+      // exportLayout is handled entirely client-side in the browser (file download); focusAgent
+      // is IDE-specific. Nothing to do here.
       break;
   }
 }

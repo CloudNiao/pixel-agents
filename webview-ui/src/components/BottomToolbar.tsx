@@ -12,6 +12,7 @@ interface BottomToolbarProps {
   onToggleEditMode: () => void;
   isSettingsOpen: boolean;
   onToggleSettings: () => void;
+  onOpenAgents: () => void;
   workspaceFolders: WorkspaceFolder[];
 }
 
@@ -21,6 +22,7 @@ export function BottomToolbar({
   onToggleEditMode,
   isSettingsOpen,
   onToggleSettings,
+  onOpenAgents,
   workspaceFolders,
 }: BottomToolbarProps) {
   const [isFolderPickerOpen, setIsFolderPickerOpen] = useState(false);
@@ -133,6 +135,9 @@ export function BottomToolbar({
         title="Settings"
       >
         Settings
+      </Button>
+      <Button variant="default" onClick={onOpenAgents} title="All agents">
+        Agents
       </Button>
     </div>
   );

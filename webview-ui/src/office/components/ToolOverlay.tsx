@@ -112,8 +112,13 @@ export function ToolOverlay({
   const selectedId = officeState.selectedAgentId;
   const hoveredId = officeState.hoveredAgentId;
 
-  // All character IDs
+  // All character IDs. Ambient standing-by characters (owner/BALL + department staff) aren't in the
+  // React `agents` list (they're not terminals), so add them explicitly for the hover/select label.
   const allIds = [...agents, ...subagentCharacters.map((s) => s.id)];
+  for (const ambientId of officeState.getAmbientIds()) {
+    if (ambientId !== selectedId && ambientId !== hoveredId) continue;
+    if (!allIds.includes(ambientId)) allIds.push(ambientId);
+  }
 
   return (
     <>
@@ -125,7 +130,6 @@ export function ToolOverlay({
         const isHovered = hoveredId === id;
         const isSub = ch.isSubagent;
 
-        // Only show for hovered or selected agents (unless always-show is on)
         if (!alwaysShowOverlay && !isSelected && !isHovered) return null;
 
         // Position above character
@@ -144,6 +148,8 @@ export function ToolOverlay({
           } else {
             activityText = sub ? sub.label : 'Subtask';
           }
+        } else if (ch.isAmbient) {
+          activityText = 'Standing by';
         } else {
           activityText = getActivityText(id, agentTools, ch.isActive);
         }
@@ -164,12 +170,19 @@ export function ToolOverlay({
         // Team info / identity (Tesla fork)
         const isTeamAgent = !!ch.teamName;
         const teamRoleLabel = ch.isTeamLead ? 'LEAD' : ch.agentName || null;
-        // Identity line: team role > sub-agent type > "BALL" for YOUR session > project name for other sessions
+        // Identity line: team role > sub-agent type > "BALL" for YOUR session > department for a
+        // standing-by staffer > project name for other sessions
         const isOwnerSession = !isSub && !ch.teamName && ch.folderName === OWNER_PROJECT;
         const roleLabel =
           teamRoleLabel ||
           sub?.agentType ||
-          (isOwnerSession ? OWNER_NAME : !isSub ? ch.folderName || null : null);
+          (isOwnerSession
+            ? OWNER_NAME
+            : ch.isAmbient
+              ? ch.department || null
+              : !isSub
+                ? ch.folderName || null
+                : null);
         const totalTokens = ch.inputTokens + ch.outputTokens;
         const tokenRatio = totalTokens / MAX_CONTEXT_TOKENS;
         const hasExtraLines = !!(ch.folderName || roleLabel);
@@ -221,7 +234,7 @@ export function ToolOverlay({
                   </span>
                 )}
               </div>
-              {isSelected && !isSub && (
+              {isSelected && !isSub && !ch.isAmbient && (
                 <Button
                   variant="ghost"
                   size="icon"

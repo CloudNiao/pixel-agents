@@ -27,6 +27,20 @@ export const ESCORT_HANDOFF_PAUSE_SEC = 1.0;
 export const ESCORT_QUEUE_MAX = 8;
 /** Ring-search radius for a walkable drop-off tile next to the agent's (blocked) seat. */
 export const ESCORT_DROPOFF_SEARCH_RADIUS = 3;
+/**
+ * Reserved character ID for the AMBIENT owner/BALL — the standing-by BALL placed at the HUB
+ * command desk the moment the office opens, before any terminal exists. Far below the sub-agent
+ * range (which counts down from -1) so it can never collide. When a real orchestrator session
+ * (folderName "agents") starts, this ambient character is promoted to that real agent in place.
+ */
+export const OWNER_AMBIENT_ID = -100000;
+/**
+ * Base id for AMBIENT department staff — the standing-by workers placed one per department so the
+ * office looks staffed before any task arrives. A department's staffer uses `BASE - departmentIndex`
+ * (so -100001, -100002, …), a stable id below the owner's so re-staffing reuses the same slot and
+ * nothing collides with the sub-agent range (which counts down from -1).
+ */
+export const AMBIENT_STAFF_ID_BASE = -100001;
 
 // ── Matrix Effect ────────────────────────────────────────────
 export const MATRIX_EFFECT_DURATION_SEC = 0.3;

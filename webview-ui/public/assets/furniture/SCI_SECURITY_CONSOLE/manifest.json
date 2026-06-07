@@ -1,0 +1,13 @@
+{
+  "id": "SCI_SECURITY_CONSOLE",
+  "name": "Security Console",
+  "category": "electronics",
+  "type": "asset",
+  "canPlaceOnWalls": false,
+  "canPlaceOnSurfaces": false,
+  "backgroundTiles": 0,
+  "width": 32,
+  "height": 32,
+  "footprintW": 2,
+  "footprintH": 2
+}

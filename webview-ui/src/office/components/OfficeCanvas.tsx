@@ -717,6 +717,7 @@ export function OfficeCanvas({
                   > = {};
                   for (const ch of officeState.characters.values()) {
                     if (ch.isSubagent) continue;
+                    if (ch.isAmbient) continue; // ambient BALL isn't a persisted session
                     seats[ch.id] = {
                       palette: ch.palette,
                       hueShift: ch.hueShift,

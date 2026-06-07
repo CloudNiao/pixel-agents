@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { toMajorMinor } from './changelogData.js';
+import { AgentRosterModal } from './components/AgentRosterModal.js';
 import { BottomToolbar } from './components/BottomToolbar.js';
 import { ChangelogModal } from './components/ChangelogModal.js';
 import { DebugView } from './components/DebugView.js';
@@ -14,7 +15,9 @@ import { ZoomControls } from './components/ZoomControls.js';
 import { useEditorActions } from './hooks/useEditorActions.js';
 import { useEditorKeyboard } from './hooks/useEditorKeyboard.js';
 import { useExtensionMessages } from './hooks/useExtensionMessages.js';
+import { HqTitle } from './office/components/HqTitle.js';
 import { OfficeCanvas } from './office/components/OfficeCanvas.js';
+import { RoomSigns } from './office/components/RoomSigns.js';
 import { ToolOverlay } from './office/components/ToolOverlay.js';
 import { EditorState } from './office/editor/editorState.js';
 import { EditorToolbar } from './office/editor/EditorToolbar.js';
@@ -36,17 +39,6 @@ function getOfficeState(): OfficeState {
 }
 
 function App() {
-  // Browser runtime (dev or static dist): dispatch mock messages after the
-  // useExtensionMessages listener has been registered.
-  useEffect(() => {
-    // browserMock is for Vite dev mode only (UI prototyping without a server).
-    // In standalone server mode, the server sends all state over WebSocket.
-    // In VS Code mode, the extension sends all state via postMessage.
-    if (isBrowserRuntime && import.meta.env.DEV) {
-      void import('./browserMock.js').then(({ dispatchMockMessages }) => dispatchMockMessages());
-    }
-  }, []);
-
   const editor = useEditorActions(getOfficeState, editorState);
 
   const isEditDirty = useCallback(
@@ -76,12 +68,24 @@ function App() {
     hooksInfoShown,
   } = useExtensionMessages(getOfficeState, editor.setLastSavedLayout, isEditDirty);
 
+  // Browser runtime (dev or static dist): dispatch mock messages after the
+  // useExtensionMessages listener has been registered.
+  useEffect(() => {
+    // browserMock is for Vite dev mode only (UI prototyping without a server).
+    // In standalone server mode, the server sends all state over WebSocket.
+    // In VS Code mode, the extension sends all state via postMessage.
+    if (isBrowserRuntime && import.meta.env.DEV) {
+      void import('./browserMock.js').then(({ dispatchMockMessages }) => dispatchMockMessages());
+    }
+  }, []);
+
   // Show migration notice once layout reset is detected
   const [migrationNoticeDismissed, setMigrationNoticeDismissed] = useState(false);
   const showMigrationNotice = layoutWasReset && !migrationNoticeDismissed;
 
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isAgentRosterOpen, setIsAgentRosterOpen] = useState(false);
   const [isHooksInfoOpen, setIsHooksInfoOpen] = useState(false);
   const [hooksTooltipDismissed, setHooksTooltipDismissed] = useState(false);
   const [isDebugMode, setIsDebugMode] = useState(false);
@@ -136,8 +140,11 @@ function App() {
   }, []);
 
   const handleClick = useCallback((agentId: number) => {
-    // If clicked agent is a sub-agent, focus the parent's terminal instead
     const os = getOfficeState();
+    // The ambient owner/BALL isn't bound to a terminal — selection still works (set on the canvas),
+    // but there's nothing to focus.
+    if (os.characters.get(agentId)?.isAmbient) return;
+    // If clicked agent is a sub-agent, focus the parent's terminal instead
     const meta = os.subagentMeta.get(agentId);
     const focusId = meta ? meta.parentAgentId : agentId;
     transport.send({ type: 'focusAgent', id: focusId });
@@ -193,6 +200,7 @@ function App() {
       {!isDebugMode ? (
         <>
           <ZoomControls zoom={editor.zoom} onZoomChange={editor.handleZoomChange} />
+          <HqTitle />
 
           {/* Vignette overlay */}
           <div
@@ -240,6 +248,13 @@ function App() {
                 />
               );
             })()}
+
+          <RoomSigns
+            officeState={officeState}
+            containerRef={containerRef}
+            zoom={editor.zoom}
+            panRef={editor.panRef}
+          />
 
           <ToolOverlay
             officeState={officeState}
@@ -328,6 +343,7 @@ function App() {
         onToggleEditMode={editor.handleToggleEditMode}
         isSettingsOpen={isSettingsOpen}
         onToggleSettings={() => setIsSettingsOpen((v) => !v)}
+        onOpenAgents={() => setIsAgentRosterOpen(true)}
         workspaceFolders={workspaceFolders}
       />
 
@@ -364,7 +380,10 @@ function App() {
           setHooksEnabled(newVal);
           transport.send({ type: 'setHooksEnabled', enabled: newVal });
         }}
+        getLayout={() => getOfficeState().getLayout() as unknown as Record<string, unknown>}
       />
+
+      <AgentRosterModal isOpen={isAgentRosterOpen} onClose={() => setIsAgentRosterOpen(false)} />
 
       {showMigrationNotice && (
         <MigrationNotice onDismiss={() => setMigrationNoticeDismissed(true)} />

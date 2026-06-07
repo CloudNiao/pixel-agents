@@ -719,13 +719,16 @@ components:
           const: exportLayout
 
     ImportLayout:
-      description: Trigger layout import via host-native open dialog.
+      description: Trigger layout import via host-native open dialog, or carry a browser-read layout.
       type: object
       additionalProperties: false
       required: [type]
       properties:
         type:
           const: importLayout
+        layout:
+          type: object
+          description: Optional opaque layout object, used by standalone browser runtime.
 
     OpenSessionsFolder:
       description: Open ~/.claude/projects in the OS file manager.

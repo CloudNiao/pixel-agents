@@ -78,6 +78,8 @@ function saveAgentSeats(os: OfficeState): void {
   const seats: Record<number, { palette: number; hueShift: number; seatId: string | null }> = {};
   for (const ch of os.characters.values()) {
     if (ch.isSubagent) continue;
+    // Tesla fork: the ambient owner/BALL isn't a real terminal session — never persist it.
+    if (ch.isAmbient) continue;
     seats[ch.id] = { palette: ch.palette, hueShift: ch.hueShift, seatId: ch.seatId };
   }
   transport.send({ type: 'saveAgentSeats', seats });
@@ -155,6 +157,11 @@ export function useExtensionMessages(
           os.addAgent(p.id, p.palette, p.hueShift, p.seatId, true, p.folderName);
         }
         pendingAgents = [];
+        // Tesla fork: keep the office from ever looking empty — stand BALL at the HUB command desk
+        // even before any terminal exists. No-op if a real owner session is already present.
+        os.spawnAmbientOwner();
+        // Stand a standing-by worker in each department so the rooms look staffed from the start.
+        os.restaffDepartments();
         layoutReadyRef.current = true;
         setLayoutReady(true);
         if (msg.wasReset) {
@@ -176,12 +183,10 @@ export function useExtensionMessages(
           setSelectedAgent(id);
         }
         if (isTeammate && teammateParentId !== undefined) {
-          // Teammate: inherit parent's palette and workspace folderName (teammate runs
-          // in the same workspace as the lead). Name shown via agentName (teamRoleLabel).
+          // Teammate: keep the parent's workspace folderName (same workspace as the lead),
+          // but pick its own non-black palette. Palette 0 is reserved for leaders.
           const parentCh = os.characters.get(teammateParentId);
-          const palette = parentCh ? parentCh.palette : undefined;
-          const hueShift = parentCh ? parentCh.hueShift : undefined;
-          os.addAgent(id, palette, hueShift, undefined, undefined, parentCh?.folderName);
+          os.addAgent(id, undefined, undefined, undefined, undefined, parentCh?.folderName);
           // Set team metadata on the character
           const ch = os.characters.get(id);
           if (ch) {
@@ -520,6 +525,7 @@ export function useExtensionMessages(
           msg.leadAgentId as number | undefined,
           msg.teamUsesTmux as boolean | undefined,
         );
+        saveAgentSeats(os);
       } else if (msg.type === 'agentTokenUsage') {
         const id = msg.id as number;
         os.setAgentTokens(id, msg.inputTokens as number, msg.outputTokens as number);

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { isSoundEnabled, setSoundEnabled } from '../notificationSound.js';
+import { isBrowserRuntime } from '../runtime.js';
 import { transport } from '../transport/index.js';
 import { Button } from './ui/Button.js';
 import { Checkbox } from './ui/Checkbox.js';
@@ -19,6 +20,8 @@ interface SettingsModalProps {
   onToggleWatchAllSessions: () => void;
   hooksEnabled: boolean;
   onToggleHooksEnabled: () => void;
+  /** Current office layout — used for the standalone (browser) Export Layout download. */
+  getLayout: () => Record<string, unknown> | null;
 }
 
 export function SettingsModal({
@@ -33,8 +36,58 @@ export function SettingsModal({
   onToggleWatchAllSessions,
   hooksEnabled,
   onToggleHooksEnabled,
+  getLayout,
 }: SettingsModalProps) {
   const [soundLocal, setSoundLocal] = useState(isSoundEnabled);
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  // Export: the browser server can't pop a native save dialog, so download the layout JSON
+  // directly. In VS Code the extension handles the native dialog.
+  const handleExportLayout = (): void => {
+    if (isBrowserRuntime) {
+      const layout = getLayout();
+      if (layout) {
+        const blob = new Blob([JSON.stringify(layout, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'pixel-agents-layout.json';
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    } else {
+      transport.send({ type: 'exportLayout' });
+    }
+    onClose();
+  };
+
+  // Import: in the browser, open a file picker; VS Code uses its own open dialog.
+  const handleImportClick = (): void => {
+    if (isBrowserRuntime) {
+      importInputRef.current?.click();
+    } else {
+      transport.send({ type: 'importLayout' });
+      onClose();
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-importing the same file
+    if (!file) return;
+    try {
+      const layout = JSON.parse(await file.text()) as { version?: number; tiles?: unknown };
+      if (layout?.version === 1 && Array.isArray(layout.tiles)) {
+        // Server persists + broadcasts layoutLoaded, which rebuilds the office for every client.
+        transport.send({ type: 'importLayout', layout: layout as Record<string, unknown> });
+        onClose();
+      } else {
+        window.alert('Invalid layout file — expected { "version": 1, "tiles": [...] }.');
+      }
+    } catch {
+      window.alert('Could not read that file as a layout (must be valid JSON).');
+    }
+  };
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Settings">
@@ -46,22 +99,15 @@ export function SettingsModal({
       >
         Open Sessions Folder
       </MenuItem>
-      <MenuItem
-        onClick={() => {
-          transport.send({ type: 'exportLayout' });
-          onClose();
-        }}
-      >
-        Export Layout
-      </MenuItem>
-      <MenuItem
-        onClick={() => {
-          transport.send({ type: 'importLayout' });
-          onClose();
-        }}
-      >
-        Import Layout
-      </MenuItem>
+      <MenuItem onClick={handleExportLayout}>Export Layout</MenuItem>
+      <MenuItem onClick={handleImportClick}>Import Layout</MenuItem>
+      <input
+        ref={importInputRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(e) => void handleImportFile(e)}
+      />
       <MenuItem
         onClick={() => {
           transport.send({ type: 'addExternalAssetDirectory' });

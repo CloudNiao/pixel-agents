@@ -31,6 +31,13 @@
   --color-danger: #d14249;
   --color-warning: #ff8d14;
 
+  /* HQ reference styling */
+  --pixel-hq-panel: #05080b;
+  --pixel-hq-card: #081014;
+  --pixel-hq-border: #5e666c;
+  --pixel-hq-card-border: #3f464b;
+  --pixel-hq-text: #f5f7f8;
+
   /* Status */
   --color-status-permission: #cca700;
   --color-status-active: #3794ff;
@@ -39,6 +46,7 @@
 
   /* Shadow */
   --shadow-pixel: 2px 2px 0px #0a0a14;
+  --pixel-shadow: var(--shadow-pixel);
 
   /* Non-utility values */
   --vignette: radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 0, 0.6) 100%);
@@ -79,6 +87,11 @@
   --color-reset-text: var(--color-reset-text);
   --color-danger: var(--color-danger);
   --color-warning: var(--color-warning);
+  --color-pixel-hq-panel: var(--pixel-hq-panel);
+  --color-pixel-hq-card: var(--pixel-hq-card);
+  --color-pixel-hq-border: var(--pixel-hq-border);
+  --color-pixel-hq-card-border: var(--pixel-hq-card-border);
+  --color-pixel-hq-text: var(--pixel-hq-text);
   --color-status-permission: var(--color-status-permission);
   --color-status-active: var(--color-status-active);
   --color-status-success: var(--color-status-success);

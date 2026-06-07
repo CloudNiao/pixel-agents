@@ -1,4 +1,5 @@
 import {
+  AMBIENT_STAFF_ID_BASE,
   AUTO_ON_FACING_DEPTH,
   AUTO_ON_SIDE_DEPTH,
   CHARACTER_HIT_HALF_WIDTH,
@@ -12,6 +13,7 @@ import {
   HUE_SHIFT_RANGE_DEG,
   INACTIVE_SEAT_TIMER_MIN_SEC,
   INACTIVE_SEAT_TIMER_RANGE_SEC,
+  OWNER_AMBIENT_ID,
   WAITING_BUBBLE_DURATION_SEC,
 } from '../../constants.js';
 import { getAnimationFrames, getCatalogEntry, getOnStateType } from '../layout/furnitureCatalog.js';
@@ -48,21 +50,27 @@ interface SeatBounds {
   maxRow: number;
 }
 const DEPARTMENT_BOUNDS: Record<string, SeatBounds> = {
-  ENGINEERING: { minCol: 1, maxCol: 22, minRow: 6, maxRow: 17 },
-  REVIEW: { minCol: 24, maxCol: 44, minRow: 6, maxRow: 17 },
-  QA: { minCol: 1, maxCol: 14, minRow: 19, maxRow: 26 },
-  OPS: { minCol: 16, maxCol: 29, minRow: 19, maxRow: 26 },
-  SECURITY: { minCol: 31, maxCol: 44, minRow: 19, maxRow: 26 },
-  DOCS: { minCol: 1, maxCol: 14, minRow: 28, maxRow: 32 },
+  // Tesla AI HQ floor plan (pixel-agents-scifi-pack/gen-hq.js). Top band rows 1-9, middle band
+  // rows 11-22 (AI HUB central), bottom band rows 24-32. EXEC meeting + LOUNGE are common areas
+  // (no staffed seats), so they're intentionally absent here.
+  ENGINEERING: { minCol: 2, maxCol: 14, minRow: 2, maxRow: 8 },
+  MARKET: { minCol: 34, maxCol: 45, minRow: 2, maxRow: 8 },
+  QUANT: { minCol: 2, maxCol: 14, minRow: 10, maxRow: 16 },
+  DATACENTER: { minCol: 2, maxCol: 14, minRow: 18, maxRow: 23 },
+  SECURITY: { minCol: 34, maxCol: 45, minRow: 18, maxRow: 23 },
+  QA: { minCol: 10, maxCol: 16, minRow: 25, maxRow: 30 },
+  OPS: { minCol: 18, maxCol: 29, minRow: 11, maxRow: 17 },
+  TRAINING: { minCol: 18, maxCol: 29, minRow: 19, maxRow: 23 },
 };
+/** Fixed department order — an ambient staffer's reserved id is derived from this index. */
+const DEPARTMENTS = Object.keys(DEPARTMENT_BOUNDS);
 
 /**
- * Tesla fork: the HUB lobby (top rows, above the first department wall in the Tesla layout).
- * The owner/BALL is seated at the command desk here rather than a random worker desk, and
- * returns here after escorting each dispatch. Generous column span so it matches any layout
- * width; rows 0-5 cover the lobby band. Falls back to a normal seat if the HUB has none.
+ * Tesla fork: the AI HUB — the large central command centre. The owner/BALL is seated at the
+ * command desk here rather than a random worker desk, and returns here after escorting each
+ * dispatch. Falls back to a normal seat if the HUB has none.
  */
-const HUB_BOUNDS: SeatBounds = { minCol: 0, maxCol: 999, minRow: 0, maxRow: 5 };
+const HUB_BOUNDS: SeatBounds = { minCol: 18, maxCol: 29, minRow: 2, maxRow: 9 };
 
 /** Map a dispatched agent type/name to its office department (null = no mapping). */
 export function departmentForType(type: string | undefined | null): string | null {
@@ -81,9 +89,9 @@ export function departmentForType(type: string | undefined | null): string | nul
   )
     return 'OPS';
   if (t.includes('test') || t.includes('e2e') || t.includes('verifier')) return 'QA';
-  // DOCS includes post-mortem / RCA (it authors documents)
+  // DATA CENTER holds the doc/RCA authors (data & knowledge agents)
   if (t.includes('doc') || t.includes('tour') || t.includes('mermaid') || t.includes('mortem'))
-    return 'DOCS';
+    return 'DATACENTER';
   if (
     t.endsWith('-impl') ||
     t.includes('scaffold') ||
@@ -107,7 +115,7 @@ export function departmentForType(type: string | undefined | null): string | nul
     t.includes('production') ||
     t.includes('clean')
   )
-    return 'REVIEW';
+    return 'MARKET';
   return null;
 }
 
@@ -357,6 +365,10 @@ export class OfficeState {
   ): void {
     if (this.characters.has(id)) return;
 
+    // Tesla fork: when the real orchestrator session starts, take over the ambient BALL that was
+    // already standing at the HUB (keeping its seat/position) instead of spawning a duplicate.
+    if (folderName === 'agents' && this.promoteAmbientOwner(id)) return;
+
     // Tesla fork: owner/BALL = the black robot (palette 0) at the HUB command desk. This identity
     // is INTRINSIC, so it overrides any restored palette/seat — a session first seen by older code
     // (which gave the owner a random white palette/seat) would otherwise keep it after restore and
@@ -422,6 +434,129 @@ export class OfficeState {
       ch.matrixEffectSeeds = matrixEffectSeeds();
     }
     this.characters.set(id, ch);
+  }
+
+  /**
+   * Tesla fork: place the AMBIENT owner/BALL at the HUB command desk so the office is never empty
+   * on open — BALL stands by before any terminal exists. No-op if an owner (real or ambient) is
+   * already present. The ambient BALL is later promoted in place when the real session starts.
+   */
+  spawnAmbientOwner(): void {
+    for (const ch of this.characters.values()) {
+      if (ch.isOwner) return;
+    }
+    // folderName 'agents' drives the owner identity (palette 0 + HUB seat) inside addAgent.
+    this.addAgent(OWNER_AMBIENT_ID, undefined, undefined, undefined, false, 'agents');
+    const ch = this.characters.get(OWNER_AMBIENT_ID);
+    if (ch) ch.isAmbient = true;
+  }
+
+  /** Tesla fork: the ambient owner/BALL's reserved id if it's currently standing by, else null. */
+  getAmbientOwnerId(): number | null {
+    const ch = this.characters.get(OWNER_AMBIENT_ID);
+    return ch && ch.isAmbient ? OWNER_AMBIENT_ID : null;
+  }
+
+  /**
+   * Tesla fork: re-key the ambient owner/BALL to the real agent id, preserving its seat, position,
+   * and any in-flight escort/animation. Returns false when there's no ambient BALL to promote.
+   */
+  private promoteAmbientOwner(realId: number): boolean {
+    const ambient = this.characters.get(OWNER_AMBIENT_ID);
+    if (!ambient || !ambient.isAmbient) return false;
+    this.characters.delete(OWNER_AMBIENT_ID);
+    ambient.id = realId;
+    ambient.isAmbient = false;
+    this.characters.set(realId, ambient);
+    if (this.selectedAgentId === OWNER_AMBIENT_ID) this.selectedAgentId = realId;
+    if (this.cameraFollowId === OWNER_AMBIENT_ID) this.cameraFollowId = realId;
+    if (this.hoveredAgentId === OWNER_AMBIENT_ID) this.hoveredAgentId = realId;
+    return true;
+  }
+
+  /** Tesla fork: ids of all standing-by ambient characters (owner/BALL + department staff). */
+  getAmbientIds(): number[] {
+    const ids: number[] = [];
+    for (const [id, ch] of this.characters) if (ch.isAmbient) ids.push(id);
+    return ids;
+  }
+
+  /**
+   * Tesla fork: keep every department looking staffed. For each room with a free desk and nobody
+   * seated in it, stand one ambient staffer there. No-op for rooms already occupied (by staff,
+   * a dispatched sub-agent, or any seated agent) or with no free seat. Safe to call repeatedly —
+   * run it on boot and whenever a dispatched worker leaves so the room re-staffs itself.
+   */
+  restaffDepartments(): void {
+    for (const dept of DEPARTMENTS) {
+      if (this.isDepartmentStaffed(dept)) continue;
+      const seatId = this.findFreeSeat(DEPARTMENT_BOUNDS[dept]);
+      if (seatId) this.spawnAmbientStaff(dept, seatId);
+    }
+  }
+
+  /** Tesla fork: stand one ambient staffer at a free desk in a department. */
+  private spawnAmbientStaff(dept: string, seatId: string): void {
+    const id = AMBIENT_STAFF_ID_BASE - DEPARTMENTS.indexOf(dept);
+    if (this.characters.has(id)) return;
+    const seat = this.seats.get(seatId);
+    if (!seat || seat.assigned) return;
+    seat.assigned = true;
+    const { palette, hueShift } = this.pickDiversePalette();
+    const ch = createCharacter(id, palette, seatId, seat, hueShift);
+    ch.isAmbient = true;
+    ch.department = dept;
+    ch.matrixEffect = 'spawn';
+    ch.matrixEffectTimer = 0;
+    ch.matrixEffectSeeds = matrixEffectSeeds();
+    this.characters.set(id, ch);
+  }
+
+  /** True if any non-despawning character is seated within the department's room. */
+  private isDepartmentStaffed(dept: string): boolean {
+    const b = DEPARTMENT_BOUNDS[dept];
+    for (const ch of this.characters.values()) {
+      if (ch.matrixEffect === 'despawn' || !ch.seatId) continue;
+      const seat = this.seats.get(ch.seatId);
+      if (!seat) continue;
+      if (
+        seat.seatCol >= b.minCol &&
+        seat.seatCol <= b.maxCol &&
+        seat.seatRow >= b.minRow &&
+        seat.seatRow <= b.maxRow
+      )
+        return true;
+    }
+    return false;
+  }
+
+  /**
+   * Tesla fork: reclaim a standing-by staffer's desk in a department for a real dispatched worker.
+   * Removes the ambient staffer immediately (no lingering despawn body on the seat the sub-agent
+   * is about to take) and returns the now-free seat id, or null if the room has no ambient staffer.
+   */
+  private evictAmbientStaffIn(dept: string): string | null {
+    for (const [id, ch] of this.characters) {
+      if (!ch.isAmbient || ch.department !== dept) continue;
+      const seatId = ch.seatId;
+      this.removeAmbientStaffInstant(id);
+      return seatId;
+    }
+    return null;
+  }
+
+  /** Hard-remove an ambient staffer (no despawn animation) and free its seat + any selection. */
+  private removeAmbientStaffInstant(id: number): void {
+    const ch = this.characters.get(id);
+    if (!ch) return;
+    if (ch.seatId) {
+      const seat = this.seats.get(ch.seatId);
+      if (seat) seat.assigned = false;
+    }
+    if (this.selectedAgentId === id) this.selectedAgentId = null;
+    if (this.cameraFollowId === id) this.cameraFollowId = null;
+    if (this.hoveredAgentId === id) this.hoveredAgentId = null;
+    this.characters.delete(id);
   }
 
   removeAgent(id: number): void {
@@ -594,7 +729,9 @@ export class OfficeState {
     // department is unknown or full.
     const dept = departmentForType(subagentType);
     if (dept) {
-      const seatId = this.findFreeSeat(DEPARTMENT_BOUNDS[dept]);
+      let seatId = this.findFreeSeat(DEPARTMENT_BOUNDS[dept]);
+      // Room full of real workers? Reclaim a standing-by staffer's desk for the dispatched task.
+      if (!seatId) seatId = this.evictAmbientStaffIn(dept);
       if (seatId) {
         const seat = this.seats.get(seatId);
         if (seat) {
@@ -692,6 +829,8 @@ export class OfficeState {
     this.subagentMeta.delete(id);
     if (this.selectedAgentId === id) this.selectedAgentId = null;
     if (this.cameraFollowId === id) this.cameraFollowId = null;
+    // A freed department desk re-staffs itself with a standing-by worker.
+    this.restaffDepartments();
   }
 
   /** Remove all sub-agents belonging to a parent agent */
@@ -727,6 +866,8 @@ export class OfficeState {
     for (const key of toRemove) {
       this.subagentIdMap.delete(key);
     }
+    // Freed department desks re-staff themselves with standing-by workers.
+    this.restaffDepartments();
   }
 
   /** Look up the sub-agent character ID for a given parent+toolId, or null */
@@ -878,6 +1019,14 @@ export class OfficeState {
     ch.agentName = agentName;
     ch.isTeamLead = isTeamLead;
     ch.leadAgentId = leadAgentId;
+    if (isTeamLead) {
+      ch.palette = 0;
+      ch.hueShift = 0;
+    } else if (leadAgentId !== undefined && !ch.isOwner && ch.palette === 0) {
+      const pick = this.pickDiversePalette();
+      ch.palette = pick.palette;
+      ch.hueShift = pick.hueShift;
+    }
     if (teamUsesTmux !== undefined) {
       ch.teamUsesTmux = teamUsesTmux;
     }
