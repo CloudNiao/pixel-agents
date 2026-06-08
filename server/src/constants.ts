@@ -34,6 +34,14 @@ export const DISMISSED_COOLDOWN_MS = 180_000; // 3 minutes
 export const GLOBAL_SCAN_ACTIVE_MIN_SIZE = 3_072; // 3KB
 /** Only adopt global JSONL files modified within this window */
 export const GLOBAL_SCAN_ACTIVE_MAX_AGE_MS = 600_000; // 10 minutes
+/** Tail window replayed when adopting an already-running external session */
+export const EXTERNAL_ADOPTION_REPLAY_BYTES = 65_536; // 64KB
+
+// ── Task Briefing ───────────────────────────────────────────
+/** Max prompt characters shown in BALL's briefing bubble. */
+export const TASK_BRIEFING_SUMMARY_MAX_LENGTH = 72;
+/** Max sub-agent response characters shown in its completion label. */
+export const SUBAGENT_RESULT_SUMMARY_MAX_LENGTH = 96;
 
 // ── Display Truncation + Pixel Agents Server paths ──────────
 // Centralized in core/src/constants.ts; re-exported here for back-compat.

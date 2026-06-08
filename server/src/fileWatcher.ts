@@ -31,6 +31,7 @@ import type { AgentStateStore } from './agentStateStore.js';
 import {
   CLEAR_IDLE_THRESHOLD_MS,
   EXTERNAL_ACTIVE_THRESHOLD_MS,
+  EXTERNAL_ADOPTION_REPLAY_BYTES,
   EXTERNAL_SCAN_INTERVAL_MS,
   EXTERNAL_STALE_CHECK_INTERVAL_MS,
   FILE_WATCHER_POLL_INTERVAL_MS,
@@ -906,14 +907,7 @@ function adoptExternalSession(
   folderName?: string,
 ): void {
   const id = nextAgentIdRef.current++;
-  // Skip to end of file -- only show live activity going forward, not replay history
-  let fileOffset = 0;
-  try {
-    const stat = fs.statSync(jsonlFile);
-    fileOffset = stat.size;
-  } catch {
-    /* start from beginning if stat fails */
-  }
+  const fileOffset = externalAdoptionReplayOffset(jsonlFile);
   const agent: AgentState = {
     id,
     sessionId: path.basename(jsonlFile, '.jsonl'),
@@ -957,6 +951,26 @@ function adoptExternalSession(
     permissionTimers,
   );
   readNewLines(id, agents, waitingTimers, permissionTimers);
+}
+
+function externalAdoptionReplayOffset(jsonlFile: string): number {
+  try {
+    const stat = fs.statSync(jsonlFile);
+    const start = Math.max(0, stat.size - EXTERNAL_ADOPTION_REPLAY_BYTES);
+    if (start === 0) return 0;
+
+    const bytesToRead = stat.size - start;
+    const buf = Buffer.alloc(bytesToRead);
+    const fd = fs.openSync(jsonlFile, 'r');
+    const bytesRead = fs.readSync(fd, buf, 0, bytesToRead, start);
+    fs.closeSync(fd);
+
+    const firstNewline = buf.indexOf('\n', 0, 'utf-8');
+    if (firstNewline < 0 || firstNewline + 1 >= bytesRead) return start;
+    return start + firstNewline + 1;
+  } catch {
+    return 0;
+  }
 }
 
 /**

@@ -1,5 +1,5 @@
 /**
- * Tesla fork: unit tests for the AMBIENT owner/BALL — the standing-by BALL placed at the HUB
+ * EDC HQ: unit tests for the AMBIENT owner/BALL — the standing-by BALL placed at the HUB
  * command desk so the office is never empty on open, and its in-place promotion to the real
  * orchestrator session once a terminal starts.
  *
@@ -71,4 +71,31 @@ test('ambient owner: a real session that started first leaves no ambient BALL to
   const owners = [...os.characters.values()].filter((c) => c.isOwner);
   assert.equal(owners.length, 1, 'exactly one BALL');
   assert.equal(owners[0].id, 1, 'it is the real session');
+});
+
+test('ambient owner: BALL reviews a new task and walks to the target agent', () => {
+  const os = new OfficeState();
+  os.spawnAmbientOwner();
+  os.addAgent(1, undefined, undefined, undefined, true, 'lark');
+
+  const ball = os.characters.get(OWNER_AMBIENT_ID);
+  const target = os.characters.get(1);
+  assert.ok(ball, 'ambient BALL exists');
+  assert.ok(target, 'target agent exists');
+  ball!.matrixEffect = null;
+  target!.matrixEffect = null;
+
+  os.enqueueOwnerBriefing(1, 'Summarize Lark task and assign owner');
+
+  assert.equal(ball!.escortQueue?.length, 1, 'BALL should queue a briefing walk');
+  assert.equal(
+    ball!.escortQueue?.[0]?.summary,
+    'Summarize Lark task and assign owner',
+    'queued briefing carries the task summary',
+  );
+
+  os.update(0.1);
+
+  assert.equal(ball!.briefingLabel, 'Summarize Lark task and assign owner');
+  assert.equal(ball!.escort?.phase, 'toTarget', 'BALL should start walking toward the agent');
 });

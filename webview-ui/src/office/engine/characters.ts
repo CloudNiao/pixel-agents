@@ -1,5 +1,6 @@
 import {
   ESCORT_HANDOFF_PAUSE_SEC,
+  OWNER_BRIEFING_DEFAULT_LABEL,
   SEAT_REST_MAX_SEC,
   SEAT_REST_MIN_SEC,
   TYPE_FRAME_DURATION_SEC,
@@ -77,7 +78,7 @@ function stepAlongPath(ch: Character, dt: number): boolean {
 }
 
 /**
- * Tesla fork: service the owner/BALL escort errand — walk from the HUB command desk to a
+ * EDC HQ: service the owner/BALL escort errand — walk from the HUB command desk to a
  * just-dispatched sub-agent's department, pause to "hand off" the task, then walk back to the
  * HUB seat. Runs BEFORE the normal FSM and returns true while an errand is in progress, so the
  * normal `isActive → return to seat` logic can't yank BALL back mid-walk. Intentionally
@@ -105,7 +106,9 @@ function updateEscort(
       faceCol: dest.faceCol,
       faceRow: dest.faceRow,
       pauseTimer: 0,
+      summary: dest.summary,
     };
+    ch.briefingLabel = dest.summary || OWNER_BRIEFING_DEFAULT_LABEL;
     ch.path = findPath(ch.tileCol, ch.tileRow, dest.col, dest.row, tileMap, blockedTiles);
     ch.moveProgress = 0;
     ch.state = CharacterState.WALK;
@@ -182,6 +185,7 @@ function updateEscort(
       if (stepAlongPath(ch, dt)) {
         // Home (or stuck) — end the errand; the normal FSM takes over next frame.
         ch.escort = null;
+        if (!ch.escortQueue || ch.escortQueue.length === 0) ch.briefingLabel = undefined;
         if (home && ch.tileCol === home.seatCol && ch.tileRow === home.seatRow) {
           ch.state = CharacterState.TYPE;
           ch.dir = home.facingDir;
@@ -250,8 +254,30 @@ export function updateCharacter(
 ): void {
   ch.frameTimer += dt;
 
-  // Tesla fork: an in-progress owner/BALL escort errand takes priority over the normal FSM.
+  // EDC HQ: an in-progress owner/BALL escort errand takes priority over the normal FSM.
   if (updateEscort(ch, dt, seats, tileMap, blockedTiles)) return;
+
+  // Ambient "Ready" staff are visual staffing, not active terminals. Keep them stationed at their
+  // assigned desk so they do not wander into odd open-floor positions or stand away from computers.
+  if (ch.isAmbient && ch.seatId) {
+    const seat = seats.get(ch.seatId);
+    if (seat) {
+      const center = tileCenter(seat.seatCol, seat.seatRow);
+      ch.tileCol = seat.seatCol;
+      ch.tileRow = seat.seatRow;
+      ch.x = center.x;
+      ch.y = center.y;
+      ch.path = [];
+      ch.moveProgress = 0;
+      ch.state = CharacterState.TYPE;
+      ch.dir = seat.facingDir;
+      if (ch.frameTimer >= TYPE_FRAME_DURATION_SEC) {
+        ch.frameTimer -= TYPE_FRAME_DURATION_SEC;
+        ch.frame = (ch.frame + 1) % 2;
+      }
+      return;
+    }
+  }
 
   switch (ch.state) {
     case CharacterState.TYPE: {

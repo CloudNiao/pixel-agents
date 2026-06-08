@@ -1,5 +1,5 @@
 /**
- * Tesla fork: unit tests for the owner/BALL escort FSM (`updateEscort` inside `updateCharacter`).
+ * EDC HQ: unit tests for the owner/BALL escort FSM (`updateEscort` inside `updateCharacter`).
  *
  * Drives the escort errand deterministically on a tiny all-floor grid — no OfficeState, catalog,
  * or canvas needed — and asserts the full walk → hand-off → return → sit cycle, that the errand

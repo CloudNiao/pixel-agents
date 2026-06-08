@@ -103,12 +103,16 @@ describe('claudeProvider', () => {
       expect(result?.event.kind).toBe('turnEnd');
     });
 
-    it('ignores UserPromptSubmit (no normalized kind yet)', () => {
+    it('normalizes UserPromptSubmit to turnStart', () => {
       const result = claudeProvider.normalizeHookEvent({
         hook_event_name: 'UserPromptSubmit',
         session_id: 'sess-1',
+        prompt: 'Build a Lark chat task flow',
       });
-      expect(result).toBeNull();
+      expect(result?.event.kind).toBe('turnStart');
+      if (result?.event.kind === 'turnStart') {
+        expect(result.event.prompt).toBe('Build a Lark chat task flow');
+      }
     });
 
     it('normalizes SubagentStart with agent_type as toolName', () => {

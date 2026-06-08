@@ -1806,30 +1806,6 @@
       }
     },
     {
-      "uid": "hq7-15",
-      "type": "SCI_LAB_BOARD",
-      "col": 4,
-      "row": 2,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
-    },
-    {
-      "uid": "hq7-16",
-      "type": "SCI_LAB_BOARD",
-      "col": 8,
-      "row": 2,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
-    },
-    {
       "uid": "hq7-17",
       "type": "SCI_SERVER_RACK",
       "col": 3,
@@ -1950,33 +1926,9 @@
       }
     },
     {
-      "uid": "hq7-27",
-      "type": "SCI_MONITOR_WALL",
-      "col": 19,
-      "row": 3,
-      "color": {
-        "h": 208,
-        "s": 32,
-        "b": -8,
-        "c": 8
-      }
-    },
-    {
       "uid": "hq7-28",
       "type": "SCI_MONITOR_WALL",
-      "col": 23,
-      "row": 3,
-      "color": {
-        "h": 208,
-        "s": 32,
-        "b": -8,
-        "c": 8
-      }
-    },
-    {
-      "uid": "hq7-29",
-      "type": "SCI_MONITOR_WALL",
-      "col": 27,
+      "col": 19,
       "row": 3,
       "color": {
         "h": 208,
@@ -2082,33 +2034,9 @@
       }
     },
     {
-      "uid": "hq7-39",
-      "type": "SCI_MONITOR_WALL",
-      "col": 35,
-      "row": 2,
-      "color": {
-        "h": 208,
-        "s": 32,
-        "b": -8,
-        "c": 8
-      }
-    },
-    {
       "uid": "hq7-40",
       "type": "SCI_MONITOR_WALL",
-      "col": 39,
-      "row": 2,
-      "color": {
-        "h": 208,
-        "s": 32,
-        "b": -8,
-        "c": 8
-      }
-    },
-    {
-      "uid": "hq7-41",
-      "type": "SCI_MONITOR_WALL",
-      "col": 43,
+      "col": 42,
       "row": 2,
       "color": {
         "h": 208,
@@ -2205,37 +2133,7 @@
       "uid": "hq7-49",
       "type": "PLANT",
       "col": 44,
-      "row": 6,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
-    },
-    {
-      "uid": "hq7-50",
-      "type": "SCI_LAB_BOARD",
-      "col": 4,
-      "row": 10,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
-    },
-    {
-      "uid": "hq7-51",
-      "type": "SCI_LAB_BOARD",
-      "col": 8,
-      "row": 10,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
+      "row": 6
     },
     {
       "uid": "hq7-52",
@@ -2358,33 +2256,9 @@
       }
     },
     {
-      "uid": "hq7-62",
-      "type": "SCI_MONITOR_WALL",
-      "col": 19,
-      "row": 11,
-      "color": {
-        "h": 208,
-        "s": 32,
-        "b": -8,
-        "c": 8
-      }
-    },
-    {
       "uid": "hq7-63",
       "type": "SCI_MONITOR_WALL",
-      "col": 23,
-      "row": 11,
-      "color": {
-        "h": 208,
-        "s": 32,
-        "b": -8,
-        "c": 8
-      }
-    },
-    {
-      "uid": "hq7-64",
-      "type": "SCI_MONITOR_WALL",
-      "col": 27,
+      "col": 19,
       "row": 11,
       "color": {
         "h": 208,
@@ -2458,30 +2332,6 @@
       "type": "CUSHIONED_CHAIR_FRONT",
       "col": 28,
       "row": 15,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
-    },
-    {
-      "uid": "hq7-71",
-      "type": "SCI_LAB_BOARD",
-      "col": 36,
-      "row": 10,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
-    },
-    {
-      "uid": "hq7-72",
-      "type": "SCI_LAB_BOARD",
-      "col": 40,
-      "row": 10,
       "color": {
         "h": 0,
         "s": -100,
@@ -2588,7 +2438,7 @@
     {
       "uid": "hq7-81",
       "type": "CUSHIONED_CHAIR_SIDE:left",
-      "col": 44,
+      "col": 45,
       "row": 13,
       "color": {
         "h": 0,
@@ -2718,21 +2568,9 @@
       }
     },
     {
-      "uid": "hq7-93",
-      "type": "SCI_MONITOR_WALL",
-      "col": 20,
-      "row": 19,
-      "color": {
-        "h": 208,
-        "s": 32,
-        "b": -8,
-        "c": 8
-      }
-    },
-    {
       "uid": "hq7-94",
       "type": "SCI_MONITOR_WALL",
-      "col": 24,
+      "col": 19,
       "row": 19,
       "color": {
         "h": 208,
@@ -2802,21 +2640,9 @@
       }
     },
     {
-      "uid": "hq7-100",
-      "type": "SCI_MONITOR_WALL",
-      "col": 35,
-      "row": 18,
-      "color": {
-        "h": 208,
-        "s": 32,
-        "b": -8,
-        "c": 8
-      }
-    },
-    {
       "uid": "hq7-101",
       "type": "SCI_MONITOR_WALL",
-      "col": 39,
+      "col": 42,
       "row": 18,
       "color": {
         "h": 208,
@@ -2906,18 +2732,6 @@
         "h": 0,
         "s": -100,
         "b": -52,
-        "c": 8
-      }
-    },
-    {
-      "uid": "hq7-109",
-      "type": "SCI_MONITOR_WALL",
-      "col": 11,
-      "row": 25,
-      "color": {
-        "h": 208,
-        "s": 32,
-        "b": -8,
         "c": 8
       }
     },
@@ -3054,18 +2868,6 @@
       }
     },
     {
-      "uid": "hq7-128",
-      "type": "SCI_MONITOR_WALL",
-      "col": 34,
-      "row": 25,
-      "color": {
-        "h": 208,
-        "s": 32,
-        "b": -8,
-        "c": 8
-      }
-    },
-    {
       "uid": "hq7-129",
       "type": "SCI_WORKSTATION_FRONT",
       "col": 34,
@@ -3129,13 +2931,7 @@
       "uid": "hq7-134",
       "type": "PLANT",
       "col": 45,
-      "row": 27,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
+      "row": 27
     },
     {
       "uid": "hq7-135",
@@ -3249,97 +3045,49 @@
       "uid": "hq7-144",
       "type": "HANGING_PLANT",
       "col": 1,
-      "row": 7,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
+      "row": 7
     },
     {
       "uid": "hq7-145",
       "type": "HANGING_PLANT",
       "col": 14,
-      "row": 7,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
+      "row": 7
     },
     {
       "uid": "hq7-146",
       "type": "HANGING_PLANT",
       "col": 16,
-      "row": 10,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
+      "row": 10
     },
     {
       "uid": "hq7-147",
       "type": "HANGING_PLANT",
       "col": 31,
-      "row": 10,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
+      "row": 10
     },
     {
       "uid": "hq7-148",
       "type": "HANGING_PLANT",
       "col": 16,
-      "row": 23,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
+      "row": 23
     },
     {
       "uid": "hq7-149",
       "type": "HANGING_PLANT",
       "col": 31,
-      "row": 23,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
+      "row": 23
     },
     {
       "uid": "hq7-150",
       "type": "HANGING_PLANT",
       "col": 45,
-      "row": 7,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
+      "row": 7
     },
     {
       "uid": "hq7-151",
       "type": "HANGING_PLANT",
       "col": 45,
-      "row": 23,
-      "color": {
-        "h": 0,
-        "s": -100,
-        "b": -28,
-        "c": 0
-      }
+      "row": 23
     }
   ],
   "tileColors": [

@@ -1,5 +1,5 @@
 /**
- * Tesla fork: unit tests for AMBIENT department staff — standing-by workers stationed one per
+ * EDC HQ: unit tests for AMBIENT department staff — standing-by workers stationed one per
  * department so the rooms look staffed before any task arrives, and the reclaim/re-staff cycle
  * that keeps a real dispatched sub-agent from being crowded out by the decoration.
  *

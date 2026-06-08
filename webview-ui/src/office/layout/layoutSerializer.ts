@@ -187,6 +187,7 @@ export function layoutToSeats(furniture: PlacedFurniture[]): Map<string, Seat> {
   // For each chair, every footprint tile becomes a seat.
   // Multi-tile chairs (e.g. 2-tile couches) produce multiple seats.
   for (const item of furniture) {
+    if (item.agentSeat === false) continue;
     const entry = getCatalogEntry(item.type);
     if (!entry || entry.category !== 'chairs') continue;
 

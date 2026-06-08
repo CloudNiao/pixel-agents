@@ -111,6 +111,8 @@ export interface PlacedFurniture {
   type: string; // asset ID from furniture manifest
   col: number;
   row: number;
+  /** Whether this chair should become an assignable agent seat. Defaults to true. */
+  agentSeat?: boolean;
   /** Optional color override for furniture */
   color?: ColorValue;
 }
@@ -181,7 +183,7 @@ export interface Character {
   /** Workspace folder name (only set for multi-root workspaces) */
   folderName?: string;
 
-  // -- Tesla fork: owner/BALL escort dispatch --
+  // -- EDC HQ: owner/BALL escort dispatch --
   /** True for the owner/BALL session — seated at the HUB command desk and escorts dispatches. */
   isOwner?: boolean;
   /**
@@ -193,8 +195,16 @@ export interface Character {
   isAmbient?: boolean;
   /** Department an ambient staffer is stationed in (e.g. 'ENGINEERING'). Only set on ambient staff. */
   department?: string;
+  /** Short task summary shown while BALL reviews/dispatches a new request. */
+  briefingLabel?: string;
   /** Pending escort destinations: `col,row` = walkable drop-off tile, `faceCol,faceRow` = agent's seat. */
-  escortQueue?: Array<{ col: number; row: number; faceCol: number; faceRow: number }>;
+  escortQueue?: Array<{
+    col: number;
+    row: number;
+    faceCol: number;
+    faceRow: number;
+    summary?: string;
+  }>;
   /** In-progress escort errand: walk to the dispatched agent, hand off, return to the HUB. */
   escort?: {
     phase: 'toTarget' | 'atTarget' | 'returning';
@@ -206,6 +216,8 @@ export interface Character {
     faceRow: number;
     /** Countdown while standing beside the agent handing off (atTarget phase). */
     pauseTimer: number;
+    /** Short task summary shown while the owner/BALL is dispatching this errand. */
+    summary?: string;
   } | null;
 
   // -- Agent Teams --

@@ -14,6 +14,7 @@ import {
   INACTIVE_SEAT_TIMER_MIN_SEC,
   INACTIVE_SEAT_TIMER_RANGE_SEC,
   OWNER_AMBIENT_ID,
+  OWNER_BRIEFING_DEFAULT_LABEL,
   WAITING_BUBBLE_DURATION_SEC,
 } from '../../constants.js';
 import { getAnimationFrames, getCatalogEntry, getOnStateType } from '../layout/furnitureCatalog.js';
@@ -39,9 +40,8 @@ import { createCharacter, updateCharacter } from './characters.js';
 import { matrixEffectSeeds } from './matrixEffect.js';
 
 /**
- * Tesla fork: department seat regions, matching the Tesla office layout
- * (pixel-agents-scifi-pack/gen-office.js). A dispatched sub-agent is seated in
- * the department that matches its agent type, so it walks to the right room.
+ * EDC payment HQ seat regions. Internal keys keep their legacy names to avoid layout migrations,
+ * while visible room labels map them to payment operations teams.
  */
 interface SeatBounds {
   minCol: number;
@@ -50,9 +50,8 @@ interface SeatBounds {
   maxRow: number;
 }
 const DEPARTMENT_BOUNDS: Record<string, SeatBounds> = {
-  // Tesla AI HQ floor plan (pixel-agents-scifi-pack/gen-hq.js). Top band rows 1-9, middle band
-  // rows 11-22 (AI HUB central), bottom band rows 24-32. EXEC meeting + LOUNGE are common areas
-  // (no staffed seats), so they're intentionally absent here.
+  // Top band rows 1-9, middle band rows 11-22, bottom band rows 24-32.
+  // Strategy and support lounge are common areas, so they're intentionally absent here.
   ENGINEERING: { minCol: 2, maxCol: 14, minRow: 2, maxRow: 8 },
   MARKET: { minCol: 34, maxCol: 45, minRow: 2, maxRow: 8 },
   QUANT: { minCol: 2, maxCol: 14, minRow: 10, maxRow: 16 },
@@ -66,9 +65,9 @@ const DEPARTMENT_BOUNDS: Record<string, SeatBounds> = {
 const DEPARTMENTS = Object.keys(DEPARTMENT_BOUNDS);
 
 /**
- * Tesla fork: the AI HUB — the large central command centre. The owner/BALL is seated at the
- * command desk here rather than a random worker desk, and returns here after escorting each
- * dispatch. Falls back to a normal seat if the HUB has none.
+ * Orchestration hub. The owner/BALL is seated at the command desk here rather than a random worker
+ * desk, and returns here after escorting each dispatch. Falls back to a normal seat if the hub has
+ * no seat.
  */
 const HUB_BOUNDS: SeatBounds = { minCol: 18, maxCol: 29, minRow: 2, maxRow: 9 };
 
@@ -76,26 +75,86 @@ const HUB_BOUNDS: SeatBounds = { minCol: 18, maxCol: 29, minRow: 2, maxRow: 9 };
 export function departmentForType(type: string | undefined | null): string | null {
   if (!type) return null;
   const t = type.toLowerCase();
-  if (t.includes('security') || t.includes('emv') || t.includes('pci')) return 'SECURITY';
-  // OPS / Release / Reliability: build, CI/CD, observability, performance, debugging
   if (
-    t.includes('gradle') ||
-    t.includes('ci-cd') ||
+    t.includes('security') ||
+    t.includes('fraud') ||
+    t.includes('risk') ||
+    t.includes('pci') ||
+    t.includes('key') ||
+    t.includes('hsm')
+  )
+    return 'SECURITY';
+  if (
+    t.includes('test') ||
+    t.includes('e2e') ||
+    t.includes('verifier') ||
+    t.includes('cert') ||
+    t.includes('uat')
+  )
+    return 'TRAINING';
+  if (
+    t.includes('noc') ||
+    t.includes('monitor') ||
     t.includes('observ') ||
-    t.includes('performance') ||
-    t.includes('profiler') ||
+    t.includes('incident') ||
     t.includes('debug') ||
-    t.includes('mantra')
+    t.includes('performance')
+  )
+    return 'QA';
+  if (
+    t.includes('settlement') ||
+    t.includes('settle') ||
+    t.includes('recon') ||
+    t.includes('batch') ||
+    t.includes('clearing') ||
+    t.includes('dispute') ||
+    t.includes('chargeback')
   )
     return 'OPS';
-  if (t.includes('test') || t.includes('e2e') || t.includes('verifier')) return 'QA';
-  // DATA CENTER holds the doc/RCA authors (data & knowledge agents)
-  if (t.includes('doc') || t.includes('tour') || t.includes('mermaid') || t.includes('mortem'))
+  if (
+    t.includes('terminal') ||
+    t.includes('edc') ||
+    t.includes('device') ||
+    t.includes('pax') ||
+    t.includes('emv') ||
+    t.includes('parameter') ||
+    t.includes('hardware')
+  )
+    return 'ENGINEERING';
+  if (
+    t.includes('merchant') ||
+    t.includes('mid') ||
+    t.includes('tid') ||
+    t.includes('onboard') ||
+    t.includes('config') ||
+    t.includes('support')
+  )
+    return 'MARKET';
+  if (
+    t.includes('transaction') ||
+    t.includes('switch') ||
+    t.includes('iso8583') ||
+    t.includes('routing') ||
+    t.includes('authoriz') ||
+    t.includes('auth') ||
+    t.includes('reversal') ||
+    t.includes('timeout')
+  )
+    return 'QUANT';
+  if (
+    t.includes('doc') ||
+    t.includes('report') ||
+    t.includes('log') ||
+    t.includes('knowledge') ||
+    t.includes('database') ||
+    t.includes('data') ||
+    t.includes('mortem')
+  )
     return 'DATACENTER';
+  if (t.includes('training') || t.includes('playbook')) return 'TRAINING';
   if (
     t.endsWith('-impl') ||
     t.includes('scaffold') ||
-    t.includes('pax-hardware') ||
     t.includes('network') ||
     t.includes('architecture-impl') ||
     t.includes('wiring') ||
@@ -115,7 +174,7 @@ export function departmentForType(type: string | undefined | null): string | nul
     t.includes('production') ||
     t.includes('clean')
   )
-    return 'MARKET';
+    return 'SECURITY';
   return null;
 }
 
@@ -277,7 +336,7 @@ export class OfficeState {
     const otherSeats: string[] = [];
     for (const [uid, seat] of this.seats) {
       if (seat.assigned) continue;
-      // Tesla fork: when seating by department, only consider seats inside its room.
+      // EDC HQ: when seating by department, only consider seats inside its room.
       if (
         bounds &&
         (seat.seatCol < bounds.minCol ||
@@ -339,7 +398,7 @@ export class OfficeState {
       if (ch.isSubagent) continue;
       if (ch.palette < paletteCount) counts[ch.palette]++;
     }
-    // Tesla fork: reserve palette 0 (black-white robot) for the owner/BALL only;
+    // EDC HQ: reserve palette 0 (black-white robot) for the owner/BALL only;
     // every other agent draws from the white robots (palettes 1..N).
     let minCount = Infinity;
     for (let i = 1; i < paletteCount; i++) if (counts[i] < minCount) minCount = counts[i];
@@ -365,11 +424,11 @@ export class OfficeState {
   ): void {
     if (this.characters.has(id)) return;
 
-    // Tesla fork: when the real orchestrator session starts, take over the ambient BALL that was
+    // EDC HQ: when the real orchestrator session starts, take over the ambient BALL that was
     // already standing at the HUB (keeping its seat/position) instead of spawning a duplicate.
     if (folderName === 'agents' && this.promoteAmbientOwner(id)) return;
 
-    // Tesla fork: owner/BALL = the black robot (palette 0) at the HUB command desk. This identity
+    // EDC HQ: owner/BALL = the black robot (palette 0) at the HUB command desk. This identity
     // is INTRINSIC, so it overrides any restored palette/seat — a session first seen by older code
     // (which gave the owner a random white palette/seat) would otherwise keep it after restore and
     // BALL would never stand out. folderName is the LAST '-'-split segment of the project-hash dir,
@@ -437,7 +496,7 @@ export class OfficeState {
   }
 
   /**
-   * Tesla fork: place the AMBIENT owner/BALL at the HUB command desk so the office is never empty
+   * EDC HQ: place the AMBIENT owner/BALL at the HUB command desk so the office is never empty
    * on open — BALL stands by before any terminal exists. No-op if an owner (real or ambient) is
    * already present. The ambient BALL is later promoted in place when the real session starts.
    */
@@ -451,14 +510,14 @@ export class OfficeState {
     if (ch) ch.isAmbient = true;
   }
 
-  /** Tesla fork: the ambient owner/BALL's reserved id if it's currently standing by, else null. */
+  /** EDC HQ: the ambient owner/BALL's reserved id if it's currently standing by, else null. */
   getAmbientOwnerId(): number | null {
     const ch = this.characters.get(OWNER_AMBIENT_ID);
     return ch && ch.isAmbient ? OWNER_AMBIENT_ID : null;
   }
 
   /**
-   * Tesla fork: re-key the ambient owner/BALL to the real agent id, preserving its seat, position,
+   * EDC HQ: re-key the ambient owner/BALL to the real agent id, preserving its seat, position,
    * and any in-flight escort/animation. Returns false when there's no ambient BALL to promote.
    */
   private promoteAmbientOwner(realId: number): boolean {
@@ -474,7 +533,7 @@ export class OfficeState {
     return true;
   }
 
-  /** Tesla fork: ids of all standing-by ambient characters (owner/BALL + department staff). */
+  /** EDC HQ: ids of all standing-by ambient characters (owner/BALL + department staff). */
   getAmbientIds(): number[] {
     const ids: number[] = [];
     for (const [id, ch] of this.characters) if (ch.isAmbient) ids.push(id);
@@ -482,7 +541,7 @@ export class OfficeState {
   }
 
   /**
-   * Tesla fork: keep every department looking staffed. For each room with a free desk and nobody
+   * EDC HQ: keep every department looking staffed. For each room with a free desk and nobody
    * seated in it, stand one ambient staffer there. No-op for rooms already occupied (by staff,
    * a dispatched sub-agent, or any seated agent) or with no free seat. Safe to call repeatedly —
    * run it on boot and whenever a dispatched worker leaves so the room re-staffs itself.
@@ -495,7 +554,7 @@ export class OfficeState {
     }
   }
 
-  /** Tesla fork: stand one ambient staffer at a free desk in a department. */
+  /** EDC HQ: stand one ambient staffer at a free desk in a department. */
   private spawnAmbientStaff(dept: string, seatId: string): void {
     const id = AMBIENT_STAFF_ID_BASE - DEPARTMENTS.indexOf(dept);
     if (this.characters.has(id)) return;
@@ -531,7 +590,7 @@ export class OfficeState {
   }
 
   /**
-   * Tesla fork: reclaim a standing-by staffer's desk in a department for a real dispatched worker.
+   * EDC HQ: reclaim a standing-by staffer's desk in a department for a real dispatched worker.
    * Removes the ambient staffer immediately (no lingering despawn body on the seat the sub-agent
    * is about to take) and returns the now-free seat id, or null if the room has no ambient staffer.
    */
@@ -670,16 +729,21 @@ export class OfficeState {
   }
 
   /** Create a sub-agent character with the parent's palette. Returns the sub-agent ID.
-   *  Tesla fork: if `subagentType` maps to a department, the sub-agent is given a free
+   *  EDC HQ: if `subagentType` maps to a department, the sub-agent is given a free
    *  seat in that room — it spawns next to its parent (the dispatcher) and then walks
    *  to its own department to work. */
-  addSubagent(parentAgentId: number, parentToolId: string, subagentType?: string): number {
+  addSubagent(
+    parentAgentId: number,
+    parentToolId: string,
+    subagentType?: string,
+    taskSummary?: string,
+  ): number {
     const key = `${parentAgentId}:${parentToolId}`;
     if (this.subagentIdMap.has(key)) return this.subagentIdMap.get(key)!;
 
     const id = this.nextSubagentId--;
     const parentCh = this.characters.get(parentAgentId);
-    // Tesla fork: sub-agents are always WHITE robots (don't inherit BALL's black palette 0).
+    // EDC HQ: sub-agents are always WHITE robots (don't inherit BALL's black palette 0).
     const palette =
       parentCh && parentCh.palette !== 0 ? parentCh.palette : this.pickDiversePalette().palette;
     const hueShift = parentCh && parentCh.palette !== 0 ? parentCh.hueShift : 0;
@@ -723,7 +787,7 @@ export class OfficeState {
     ch.matrixEffectTimer = 0;
     ch.matrixEffectSeeds = matrixEffectSeeds();
 
-    // Tesla fork: seat the sub-agent in the department that matches its type, so it
+    // EDC HQ: seat the sub-agent in the department that matches its type, so it
     // walks from the dispatcher to its own room. IDLE state lets the FSM pathfind there
     // (once the spawn effect finishes). Falls back to standing near the parent if the
     // department is unknown or full.
@@ -742,15 +806,23 @@ export class OfficeState {
       }
     }
 
-    // Tesla fork: have the owner/BALL escort this new agent — walk from the HUB command desk to
-    // the agent's department desk, hand off, then return. Only the owner escorts, and only when
-    // the agent has a department seat to walk to (unknown types stand by the parent — no trip).
-    if (parentCh?.isOwner && ch.seatId) {
+    // EDC HQ: have BALL escort this new agent — walk from the HUB command desk to
+    // the agent's department desk, hand off, then return. BALL may be the real owner
+    // session or the ambient owner; either way, task dispatch should visibly come from HQ.
+    const ownerId = this.findOwnerId();
+    if (ownerId !== null && ch.seatId) {
       const seat = this.seats.get(ch.seatId);
       if (seat) {
         const dropOff = this.nearestWalkableTo(seat.seatCol, seat.seatRow);
         if (dropOff)
-          this.enqueueEscort(parentAgentId, dropOff.col, dropOff.row, seat.seatCol, seat.seatRow);
+          this.enqueueEscort(
+            ownerId,
+            dropOff.col,
+            dropOff.row,
+            seat.seatCol,
+            seat.seatRow,
+            taskSummary || (subagentType ? `Dispatch ${subagentType}` : undefined),
+          );
       }
     }
 
@@ -762,7 +834,36 @@ export class OfficeState {
   }
 
   /**
-   * Tesla fork: queue an escort destination for the owner/BALL. The FSM (`updateEscort`) walks
+   * EDC HQ: a new top-level prompt starts with BALL reviewing the request, then walking to the
+   * target agent's desk to assign/confirm the work. This makes terminal activity visible even
+   * before the first tool call appears in JSONL.
+   */
+  enqueueOwnerBriefing(targetAgentId: number, summary?: string): void {
+    const ownerId = this.findOwnerId();
+    if (ownerId === null) return;
+    const owner = this.characters.get(ownerId);
+    const target = this.characters.get(targetAgentId);
+    if (!owner || !target || target.isAmbient) return;
+
+    const label = summary || OWNER_BRIEFING_DEFAULT_LABEL;
+    if (ownerId === targetAgentId) {
+      owner.briefingLabel = label;
+      return;
+    }
+
+    const targetSeat = target.seatId ? this.seats.get(target.seatId) : null;
+    const faceCol = targetSeat?.seatCol ?? target.tileCol;
+    const faceRow = targetSeat?.seatRow ?? target.tileRow;
+    const dropOff =
+      this.nearestWalkableTo(faceCol, faceRow) ??
+      this.nearestWalkableTo(target.tileCol, target.tileRow);
+    if (!dropOff) return;
+
+    this.enqueueEscort(ownerId, dropOff.col, dropOff.row, faceCol, faceRow, label);
+  }
+
+  /**
+   * EDC HQ: queue an escort destination for the owner/BALL. The FSM (`updateEscort`) walks
    * BALL there, pauses, then returns to the HUB. De-duplicates against the in-progress and
    * queued targets, and caps the queue so a large Workflow fan-out can't enqueue minutes of walking.
    */
@@ -772,6 +873,7 @@ export class OfficeState {
     row: number,
     faceCol: number,
     faceRow: number,
+    summary?: string,
   ): void {
     const parent = this.characters.get(parentId);
     if (!parent || !parent.isOwner) return;
@@ -779,11 +881,22 @@ export class OfficeState {
     parent.escortQueue = parent.escortQueue ?? [];
     if (parent.escortQueue.some((d) => d.col === col && d.row === row)) return;
     if (parent.escortQueue.length >= ESCORT_QUEUE_MAX) return;
-    parent.escortQueue.push({ col, row, faceCol, faceRow });
+    parent.escortQueue.push({ col, row, faceCol, faceRow, summary });
+  }
+
+  /** Find the current BALL owner, real session first and ambient fallback second. */
+  private findOwnerId(): number | null {
+    let ambientId: number | null = null;
+    for (const [id, ch] of this.characters) {
+      if (!ch.isOwner) continue;
+      if (!ch.isAmbient) return id;
+      ambientId = id;
+    }
+    return ambientId;
   }
 
   /**
-   * Tesla fork: ring-search outward for the nearest walkable tile to a (typically blocked) seat
+   * EDC HQ: ring-search outward for the nearest walkable tile to a (typically blocked) seat
    * tile — the escort drop-off spot beside the dispatched agent. Returns null if none within range.
    */
   private nearestWalkableTo(col: number, row: number): { col: number; row: number } | null {
@@ -883,7 +996,7 @@ export class OfficeState {
         // Sentinel -1: signals turn just ended, skip next seat rest timer.
         // Prevents the WALK handler from setting a 2-4 min rest on arrival.
         ch.seatTimer = -1;
-        // Tesla fork: don't interrupt an in-progress escort errand — it runs to completion.
+        // EDC HQ: don't interrupt an in-progress escort errand — it runs to completion.
         if (!ch.escort) {
           ch.path = [];
           ch.moveProgress = 0;

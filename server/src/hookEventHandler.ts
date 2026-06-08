@@ -4,6 +4,7 @@ import type { AgentEvent, HookProvider } from '../../core/src/provider.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import { SESSION_END_GRACE_MS } from './constants.js';
 import type { SessionRouter } from './sessionRouter.js';
+import { summarizeTaskPrompt } from './taskSummary.js';
 import { getInlineTeammates, hasInlineTeammates } from './teamUtils.js';
 import { cancelPermissionTimer, cancelWaitingTimer } from './timerManager.js';
 import type { AgentState } from './types.js';
@@ -315,6 +316,8 @@ export class HookEventHandler {
         // them inside handlers would require extra info; the existing behavior was
         // identical for both (agentToolDone + clear currentHookToolId), so one branch suffices.
         return this.handlePostToolUse(agent, agentId);
+      case 'turnStart':
+        return this.handleTurnStart(normEvent, agent, agentId);
       case 'subagentStart':
         return this.provider.team ? this.handleSubagentStart(event, agent, agentId) : undefined;
       case 'subagentEnd':
@@ -339,6 +342,29 @@ export class HookEventHandler {
         // Not yet consumed by the office visualization. Silently drop.
         return;
     }
+  }
+
+  /** Handle UserPromptSubmit: mark the character active before any tool JSONL arrives. */
+  private handleTurnStart(
+    normEvent: Extract<AgentEvent, { kind: 'turnStart' }>,
+    agent: AgentState,
+    agentId: number,
+  ): void {
+    cancelWaitingTimer(agentId, this.waitingTimers);
+    cancelPermissionTimer(agentId, this.permissionTimers);
+    agent.isWaiting = false;
+    agent.permissionSent = false;
+    agent.hadToolsInTurn = false;
+    this.agents.broadcast({
+      type: 'agentBriefingStart',
+      id: agentId,
+      summary: summarizeTaskPrompt(normEvent.prompt),
+    });
+    this.agents.broadcast({
+      type: 'agentStatus',
+      id: agentId,
+      status: 'active',
+    });
   }
 
   /**

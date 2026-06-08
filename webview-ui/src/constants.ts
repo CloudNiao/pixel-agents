@@ -18,7 +18,7 @@ export const WANDER_MOVES_BEFORE_REST_MAX = 6;
 export const SEAT_REST_MIN_SEC = 120.0;
 export const SEAT_REST_MAX_SEC = 240.0;
 
-// ── Tesla fork: owner/BALL escort dispatch ───────────────────
+// ── EDC HQ: owner/BALL escort dispatch ───────────────────
 // BALL walks from the HUB command desk to a just-dispatched sub-agent's
 // department, pauses to "hand off" the task, then walks back.
 /** Seconds BALL stands beside the agent handing off before returning to the HUB. */
@@ -27,6 +27,10 @@ export const ESCORT_HANDOFF_PAUSE_SEC = 1.0;
 export const ESCORT_QUEUE_MAX = 8;
 /** Ring-search radius for a walkable drop-off tile next to the agent's (blocked) seat. */
 export const ESCORT_DROPOFF_SEARCH_RADIUS = 3;
+/** Default label while BALL is reviewing a new prompt before dispatching it. */
+export const OWNER_BRIEFING_DEFAULT_LABEL = 'Reviewing request';
+/** Milliseconds a sub-agent's final answer label stays visible before despawn. */
+export const SUBAGENT_RESULT_DISPLAY_MS = 4000;
 /**
  * Reserved character ID for the AMBIENT owner/BALL — the standing-by BALL placed at the HUB
  * command desk the moment the office opens, before any terminal exists. Far below the sub-agent

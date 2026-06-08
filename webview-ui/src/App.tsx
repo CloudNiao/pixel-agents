@@ -51,6 +51,7 @@ function App() {
     selectedAgent,
     agentTools,
     agentStatuses,
+    agentAnswers,
     subagentTools,
     subagentCharacters,
     layoutReady,
@@ -260,6 +261,8 @@ function App() {
             officeState={officeState}
             agents={agents}
             agentTools={agentTools}
+            agentAnswers={agentAnswers}
+            subagentTools={subagentTools}
             subagentCharacters={subagentCharacters}
             containerRef={containerRef}
             zoom={editor.zoom}

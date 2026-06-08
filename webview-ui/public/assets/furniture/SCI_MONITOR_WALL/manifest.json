@@ -1,6 +1,6 @@
 {
   "id": "SCI_MONITOR_WALL",
-  "name": "Monitor Wall",
+  "name": "Payment Status Wall",
   "category": "wall",
   "type": "asset",
   "canPlaceOnWalls": true,

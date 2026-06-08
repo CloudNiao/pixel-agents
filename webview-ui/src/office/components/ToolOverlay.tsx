@@ -27,6 +27,8 @@ interface ToolOverlayProps {
   officeState: OfficeState;
   agents: number[];
   agentTools: Record<number, ToolActivity[]>;
+  agentAnswers: Record<number, string>;
+  subagentTools: Record<number, Record<string, ToolActivity[]>>;
   subagentCharacters: SubagentCharacter[];
   containerRef: React.RefObject<HTMLDivElement | null>;
   zoom: number;
@@ -35,7 +37,7 @@ interface ToolOverlayProps {
   alwaysShowOverlay: boolean;
 }
 
-/** Tesla fork: name shown above the user's OWN character (the orchestrator session). */
+/** EDC HQ: name shown above the user's OWN character (the orchestrator session). */
 const OWNER_NAME = 'BALL';
 /** Only the top-level session whose project folder matches this is "you" (gets OWNER_NAME).
  *  Other top-level sessions show their own project (folderName) instead.
@@ -43,6 +45,17 @@ const OWNER_NAME = 'BALL';
  *  segment of the Claude project-hash dir, so `.../Agent/pixel-agents` resolves to
  *  "agents" (pixel-agents → pixel + agents), NOT "Agent". */
 const OWNER_PROJECT = 'agents';
+
+const DEPARTMENT_LABELS: Record<string, string> = {
+  ENGINEERING: 'TERMINAL OPS',
+  MARKET: 'MERCHANT SERVICES',
+  QUANT: 'TRANSACTION SWITCH',
+  DATACENTER: 'KNOWLEDGE VAULT',
+  SECURITY: 'RISK & FRAUD',
+  QA: 'MONITORING NOC',
+  OPS: 'SETTLEMENT OPS',
+  TRAINING: 'CERTIFICATION QA',
+};
 
 /** Derive a short human-readable activity string from tools/status */
 function getActivityText(
@@ -65,7 +78,7 @@ function getActivityText(
     }
   }
 
-  return 'Idle';
+  return isActive ? 'Working' : 'Idle';
 }
 
 function getFuelColor(ratio: number): string {
@@ -79,6 +92,8 @@ export function ToolOverlay({
   officeState,
   agents,
   agentTools,
+  agentAnswers,
+  subagentTools,
   subagentCharacters,
   containerRef,
   zoom,
@@ -113,11 +128,12 @@ export function ToolOverlay({
   const hoveredId = officeState.hoveredAgentId;
 
   // All character IDs. Ambient standing-by characters (owner/BALL + department staff) aren't in the
-  // React `agents` list (they're not terminals), so add them explicitly — when "Always Show Labels"
-  // is on (so the toggle covers them too) or when they're hovered/selected.
+  // React `agents` list (they're not terminals), so add them only when hovered/selected. Permanent
+  // ambient labels obscure the desk/agent staging that they are meant to visualize.
   const allIds = [...agents, ...subagentCharacters.map((s) => s.id)];
   for (const ambientId of officeState.getAmbientIds()) {
-    if (!alwaysShowOverlay && ambientId !== selectedId && ambientId !== hoveredId) continue;
+    const ambientCh = officeState.characters.get(ambientId);
+    if (ambientId !== selectedId && ambientId !== hoveredId && !ambientCh?.briefingLabel) continue;
     if (!allIds.includes(ambientId)) allIds.push(ambientId);
   }
 
@@ -130,8 +146,9 @@ export function ToolOverlay({
         const isSelected = selectedId === id;
         const isHovered = hoveredId === id;
         const isSub = ch.isSubagent;
+        const isBriefing = !!ch.briefingLabel;
 
-        if (!alwaysShowOverlay && !isSelected && !isHovered) return null;
+        if (!alwaysShowOverlay && !isSelected && !isHovered && !isBriefing) return null;
 
         // Position above character
         const sittingOffset = ch.state === CharacterState.TYPE ? CHARACTER_SITTING_OFFSET_PX : 0;
@@ -146,11 +163,27 @@ export function ToolOverlay({
         if (isSub) {
           if (subHasPermission) {
             activityText = 'Needs approval';
+          } else if (sub) {
+            const tools = subagentTools[sub.parentAgentId]?.[sub.parentToolId];
+            const activeTool = tools ? [...tools].reverse().find((t) => !t.done) : undefined;
+            if (activeTool) {
+              activityText = activeTool.status;
+            } else if (sub.resultLabel) {
+              activityText = sub.resultLabel;
+            } else if (ch.isActive) {
+              activityText = 'Working';
+            } else {
+              activityText = sub.label && sub.label !== sub.agentType ? sub.label : 'Ready';
+            }
           } else {
-            activityText = sub ? sub.label : 'Subtask';
+            activityText = 'Subtask';
           }
+        } else if (ch.isOwner && ch.briefingLabel) {
+          activityText = ch.briefingLabel;
         } else if (ch.isAmbient) {
-          activityText = 'Standing by';
+          activityText = 'Ready';
+        } else if (agentAnswers[id] && !ch.isActive) {
+          activityText = agentAnswers[id];
         } else {
           activityText = getActivityText(id, agentTools, ch.isActive);
         }
@@ -158,17 +191,16 @@ export function ToolOverlay({
         // Determine dot color
         const tools = agentTools[id];
         const hasPermission = subHasPermission || tools?.some((t) => t.permissionWait && !t.done);
-        const hasActiveTools = tools?.some((t) => !t.done);
         const isActive = ch.isActive;
 
         let dotColor: string | null = null;
         if (hasPermission) {
           dotColor = 'var(--color-status-permission)';
-        } else if (isActive && hasActiveTools) {
+        } else if (isActive) {
           dotColor = 'var(--color-status-active)';
         }
 
-        // Team info / identity (Tesla fork)
+        // Team info / identity (EDC HQ)
         const isTeamAgent = !!ch.teamName;
         const teamRoleLabel = ch.isTeamLead ? 'LEAD' : ch.agentName || null;
         // Identity line: team role > sub-agent type > "BALL" for YOUR session > department for a
@@ -180,7 +212,9 @@ export function ToolOverlay({
           (isOwnerSession
             ? OWNER_NAME
             : ch.isAmbient
-              ? ch.department || null
+              ? ch.department
+                ? DEPARTMENT_LABELS[ch.department] || ch.department
+                : null
               : !isSub
                 ? ch.folderName || null
                 : null);

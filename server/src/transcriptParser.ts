@@ -4,6 +4,12 @@ import type { HookProvider } from '../../core/src/provider.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import { TEXT_IDLE_DELAY_MS, TOOL_DONE_DELAY_MS } from './constants.js';
 import {
+  extractTextFromPromptContent,
+  summarizeAgentAnswer,
+  summarizeSubagentResult,
+  summarizeTaskPrompt,
+} from './taskSummary.js';
+import {
   cancelPermissionTimer,
   cancelWaitingTimer,
   clearAgentActivity,
@@ -184,6 +190,11 @@ export function processTranscriptLine(
           startPermissionTimer(agentId, agents, permissionTimers, exemptTools());
         }
       } else if (blocks.some((b) => b.type === 'text') && !agent.hadToolsInTurn) {
+        const answerSummary = summarizeAgentAnswer(blocks);
+        if (answerSummary) {
+          agent.latestAnswerSummary = answerSummary;
+          agents.broadcast({ type: 'agentAnswer', id: agentId, summary: answerSummary });
+        }
         // Text-only response in a turn that hasn't used any tools.
         // turn_duration handles tool-using turns reliably but is never
         // emitted for text-only turns, so we use a silence-based timer:
@@ -194,6 +205,11 @@ export function processTranscriptLine(
         }
       }
     } else if (record.type === 'assistant' && typeof assistantContent === 'string') {
+      const answerSummary = summarizeAgentAnswer(assistantContent);
+      if (answerSummary) {
+        agent.latestAnswerSummary = answerSummary;
+        agents.broadcast({ type: 'agentAnswer', id: agentId, summary: answerSummary });
+      }
       // Text-only assistant response (content is a string, not an array)
       if (!agent.hadToolsInTurn && !agent.hookDelivered) {
         startWaitingTimer(agentId, TEXT_IDLE_DELAY_MS, agents, waitingTimers);
@@ -208,7 +224,7 @@ export function processTranscriptLine(
     } else if (record.type === 'user') {
       const content = record.message?.content ?? record.content;
       if (Array.isArray(content)) {
-        const blocks = content as Array<{ type: string; tool_use_id?: string }>;
+        const blocks = content as Array<{ type: string; tool_use_id?: string; content?: unknown }>;
         const hasToolResult = blocks.some((b) => b.type === 'tool_result');
         if (hasToolResult) {
           for (const block of blocks) {
@@ -229,6 +245,9 @@ export function processTranscriptLine(
                 `[Pixel Agents] JSONL: Agent ${agentId} - tool done: ${block.tool_use_id}`,
               );
               // If the completed tool spawned a subagent, clear its subagent tools
+              const subagentResultSummary = isSubagentTool(completedToolName)
+                ? summarizeSubagentResult(block.content)
+                : undefined;
               if (isSubagentTool(completedToolName)) {
                 agent.activeSubagentToolIds.delete(completedToolId);
                 agent.activeSubagentToolNames.delete(completedToolId);
@@ -236,6 +255,7 @@ export function processTranscriptLine(
                   type: 'subagentClear',
                   id: agentId,
                   parentToolId: completedToolId,
+                  resultSummary: subagentResultSummary,
                 });
               }
               agent.activeToolIds.delete(completedToolId);
@@ -266,12 +286,22 @@ export function processTranscriptLine(
           // New user text prompt — new turn starting
           cancelWaitingTimer(agentId, waitingTimers);
           clearAgentActivity(agent, agentId, agents, permissionTimers);
+          agents.broadcast({
+            type: 'agentBriefingStart',
+            id: agentId,
+            summary: summarizeTaskPrompt(extractTextFromPromptContent(content)),
+          });
           agent.hadToolsInTurn = false;
         }
       } else if (typeof content === 'string' && content.trim()) {
         // New user text prompt — new turn starting
         cancelWaitingTimer(agentId, waitingTimers);
         clearAgentActivity(agent, agentId, agents, permissionTimers);
+        agents.broadcast({
+          type: 'agentBriefingStart',
+          id: agentId,
+          summary: summarizeTaskPrompt(content),
+        });
         agent.hadToolsInTurn = false;
       }
     } else if (record.type === 'queue-operation' && record.operation === 'enqueue') {
@@ -486,12 +516,14 @@ function processProgressRecord(
         }
 
         const toolId = block.tool_use_id;
+        const resultSummary = summarizeSubagentResult(block.content);
         setTimeout(() => {
           agents.broadcast({
             type: 'subagentToolDone',
             id: agentId,
             parentToolId,
             toolId,
+            resultSummary,
           });
         }, 300);
       }

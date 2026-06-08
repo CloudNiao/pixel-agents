@@ -23,6 +23,7 @@ export type AgentEvent =
       runInBackground?: boolean;
     }
   | { kind: 'toolEnd'; toolId: string }
+  | { kind: 'turnStart'; prompt?: string }
   | { kind: 'turnEnd' }
   | {
       kind: 'subagentStart';

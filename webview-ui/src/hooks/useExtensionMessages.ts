@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { SUBAGENT_RESULT_DISPLAY_MS } from '../constants.js';
 import { playDoneSound, playPermissionSound, setSoundEnabled } from '../notificationSound.js';
 import type { OfficeState } from '../office/engine/officeState.js';
 import { setFloorSprites } from '../office/floorTiles.js';
@@ -20,7 +21,9 @@ export interface SubagentCharacter {
   parentAgentId: number;
   parentToolId: string;
   label: string;
-  /** Tesla fork: the dispatched agent type (e.g. security-reviewer) shown as an identity label */
+  /** Last answer/result text returned by the sub-agent. */
+  resultLabel?: string;
+  /** EDC HQ: the dispatched agent type (e.g. security-reviewer) shown as an identity label */
   agentType?: string;
 }
 
@@ -57,6 +60,7 @@ interface ExtensionMessageState {
   selectedAgent: number | null;
   agentTools: Record<number, ToolActivity[]>;
   agentStatuses: Record<number, string>;
+  agentAnswers: Record<number, string>;
   subagentTools: Record<number, Record<string, ToolActivity[]>>;
   subagentCharacters: SubagentCharacter[];
   layoutReady: boolean;
@@ -78,7 +82,7 @@ function saveAgentSeats(os: OfficeState): void {
   const seats: Record<number, { palette: number; hueShift: number; seatId: string | null }> = {};
   for (const ch of os.characters.values()) {
     if (ch.isSubagent) continue;
-    // Tesla fork: the ambient owner/BALL isn't a real terminal session — never persist it.
+    // EDC HQ: the ambient owner/BALL isn't a real terminal session — never persist it.
     if (ch.isAmbient) continue;
     seats[ch.id] = { palette: ch.palette, hueShift: ch.hueShift, seatId: ch.seatId };
   }
@@ -94,6 +98,7 @@ export function useExtensionMessages(
   const [selectedAgent, setSelectedAgent] = useState<number | null>(null);
   const [agentTools, setAgentTools] = useState<Record<number, ToolActivity[]>>({});
   const [agentStatuses, setAgentStatuses] = useState<Record<number, string>>({});
+  const [agentAnswers, setAgentAnswers] = useState<Record<number, string>>({});
   const [subagentTools, setSubagentTools] = useState<
     Record<number, Record<string, ToolActivity[]>>
   >({});
@@ -114,8 +119,10 @@ export function useExtensionMessages(
 
   // Track whether initial layout has been loaded (ref to avoid re-render)
   const layoutReadyRef = useRef(false);
+  const subagentResultHoldTimersRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
+    const subagentResultHoldTimers = subagentResultHoldTimersRef.current;
     // Buffer agents from existingAgents until layout is loaded
     let pendingAgents: Array<{
       id: number;
@@ -157,7 +164,7 @@ export function useExtensionMessages(
           os.addAgent(p.id, p.palette, p.hueShift, p.seatId, true, p.folderName);
         }
         pendingAgents = [];
-        // Tesla fork: keep the office from ever looking empty — stand BALL at the HUB command desk
+        // EDC HQ: keep the office from ever looking empty — stand BALL at the HUB command desk
         // even before any terminal exists. No-op if a real owner session is already present.
         os.spawnAmbientOwner();
         // Stand a standing-by worker in each department so the rooms look staffed from the start.
@@ -231,16 +238,29 @@ export function useExtensionMessages(
           { palette?: number; hueShift?: number; seatId?: string }
         >;
         const folderNames = (msg.folderNames || {}) as Record<number, string>;
-        // Buffer agents — they'll be added in layoutLoaded after seats are built
+        // Buffer agents until the first layout is loaded. On reconnect/reload the standalone
+        // server sends layoutLoaded before existingAgents, so add immediately when ready.
         for (const id of incoming) {
           const m = meta[id];
-          pendingAgents.push({
+          const pending = {
             id,
             palette: m?.palette,
             hueShift: m?.hueShift,
             seatId: m?.seatId,
             folderName: folderNames[id],
-          });
+          };
+          if (layoutReadyRef.current) {
+            os.addAgent(
+              pending.id,
+              pending.palette,
+              pending.hueShift,
+              pending.seatId,
+              true,
+              pending.folderName,
+            );
+          } else {
+            pendingAgents.push(pending);
+          }
         }
         setAgents((prev) => {
           const ids = new Set(prev);
@@ -284,9 +304,9 @@ export function useExtensionMessages(
         const runInBackground = msg.runInBackground as boolean | undefined;
         if (isSubagentToolName(toolName) && !runInBackground) {
           const label = status.startsWith('Subtask:') ? status.slice('Subtask:'.length).trim() : '';
-          // Tesla fork: pass the dispatched subagent_type so the office can seat it in its department.
+          // EDC HQ: pass the dispatched subagent_type so the office can seat it in its department.
           const subagentType = msg.subagentType as string | undefined;
-          const subId = os.addSubagent(id, toolId, subagentType);
+          const subId = os.addSubagent(id, toolId, subagentType, label);
           setSubagentCharacters((prev) => {
             if (prev.some((s) => s.id === subId)) return prev;
             return [
@@ -301,6 +321,10 @@ export function useExtensionMessages(
             ];
           });
         }
+      } else if (msg.type === 'agentBriefingStart') {
+        const id = msg.id as number;
+        const summary = msg.summary as string | undefined;
+        os.enqueueOwnerBriefing(id, summary);
       } else if (msg.type === 'agentToolDone') {
         const id = msg.id as number;
         const toolId = msg.toolId as string;
@@ -333,8 +357,22 @@ export function useExtensionMessages(
         const hasInlineTeammates =
           clearCh?.teamName && clearCh?.isTeamLead && !clearCh?.teamUsesTmux;
         if (!hasInlineTeammates) {
-          os.removeAllSubagents(id);
-          setSubagentCharacters((prev) => prev.filter((s) => s.parentAgentId !== id));
+          setSubagentCharacters((prev) => {
+            const keep: SubagentCharacter[] = [];
+            for (const sub of prev) {
+              if (sub.parentAgentId !== id) {
+                keep.push(sub);
+                continue;
+              }
+              const holdKey = `${id}:${sub.parentToolId}`;
+              if (sub.resultLabel || subagentResultHoldTimers.has(holdKey)) {
+                keep.push(sub);
+              } else {
+                os.removeSubagent(id, sub.parentToolId);
+              }
+            }
+            return keep;
+          });
         }
         os.setAgentTool(id, null);
         os.clearPermissionBubble(id);
@@ -358,6 +396,10 @@ export function useExtensionMessages(
           os.showWaitingBubble(id);
           playDoneSound();
         }
+      } else if (msg.type === 'agentAnswer') {
+        const id = msg.id as number;
+        const summary = msg.summary as string;
+        setAgentAnswers((prev) => ({ ...prev, [id]: summary }));
       } else if (msg.type === 'agentToolPermission') {
         const id = msg.id as number;
         setAgentTools((prev) => {
@@ -424,6 +466,7 @@ export function useExtensionMessages(
         const id = msg.id as number;
         const parentToolId = msg.parentToolId as string;
         const toolId = msg.toolId as string;
+        const resultSummary = msg.resultSummary as string | undefined;
         setSubagentTools((prev) => {
           const agentSubs = prev[id];
           if (!agentSubs) return prev;
@@ -437,9 +480,19 @@ export function useExtensionMessages(
             },
           };
         });
+        if (resultSummary) {
+          setSubagentCharacters((prev) =>
+            prev.map((s) =>
+              s.parentAgentId === id && s.parentToolId === parentToolId
+                ? { ...s, resultLabel: resultSummary }
+                : s,
+            ),
+          );
+        }
       } else if (msg.type === 'subagentClear') {
         const id = msg.id as number;
         const parentToolId = msg.parentToolId as string;
+        const resultSummary = msg.resultSummary as string | undefined;
         setSubagentTools((prev) => {
           const agentSubs = prev[id];
           if (!agentSubs || !(parentToolId in agentSubs)) return prev;
@@ -452,6 +505,32 @@ export function useExtensionMessages(
           }
           return { ...prev, [id]: next };
         });
+        const holdKey = `${id}:${parentToolId}`;
+        if (resultSummary) {
+          setSubagentCharacters((prev) =>
+            prev.map((s) =>
+              s.parentAgentId === id && s.parentToolId === parentToolId
+                ? { ...s, resultLabel: resultSummary }
+                : s,
+            ),
+          );
+          const existingTimer = subagentResultHoldTimers.get(holdKey);
+          if (existingTimer !== undefined) {
+            window.clearTimeout(existingTimer);
+          }
+          const timer = window.setTimeout(() => {
+            subagentResultHoldTimers.delete(holdKey);
+            os.removeSubagent(id, parentToolId);
+            setSubagentCharacters((prev) =>
+              prev.filter((s) => !(s.parentAgentId === id && s.parentToolId === parentToolId)),
+            );
+          }, SUBAGENT_RESULT_DISPLAY_MS);
+          subagentResultHoldTimers.set(holdKey, timer);
+          return;
+        }
+        if (subagentResultHoldTimers.has(holdKey)) {
+          return;
+        }
         // Remove sub-agent character
         os.removeSubagent(id, parentToolId);
         setSubagentCharacters((prev) =>
@@ -533,7 +612,13 @@ export function useExtensionMessages(
     };
     const unsubscribe = transport.onMessage(handler);
     transport.send({ type: 'webviewReady' });
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      for (const timer of subagentResultHoldTimers.values()) {
+        window.clearTimeout(timer);
+      }
+      subagentResultHoldTimers.clear();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [getOfficeState]);
 
@@ -542,6 +627,7 @@ export function useExtensionMessages(
     selectedAgent,
     agentTools,
     agentStatuses,
+    agentAnswers,
     subagentTools,
     subagentCharacters,
     layoutReady,

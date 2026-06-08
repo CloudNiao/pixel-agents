@@ -249,4 +249,31 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
     folderNames,
     externalAgents,
   });
+
+  // Replay current activity after characters exist on the client. This matters on reload:
+  // an active turn may have started before the WebSocket reconnected, so no fresh hook event
+  // will arrive to light up the label.
+  for (const [id, agent] of store) {
+    for (const [toolId, status] of agent.activeToolStatuses) {
+      send({
+        type: 'agentToolStart',
+        id,
+        toolId,
+        status,
+        toolName: agent.activeToolNames.get(toolId) ?? undefined,
+      });
+    }
+    send({
+      type: 'agentStatus',
+      id,
+      status: agent.isWaiting ? 'waiting' : 'active',
+    });
+    if (agent.latestAnswerSummary) {
+      send({
+        type: 'agentAnswer',
+        id,
+        summary: agent.latestAnswerSummary,
+      });
+    }
+  }
 }

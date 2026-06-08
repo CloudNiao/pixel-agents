@@ -3,31 +3,28 @@ import { useEffect, useState } from 'react';
 import type { OfficeState } from '../engine/officeState.js';
 import { TILE_SIZE } from '../types.js';
 
-/**
- * Tesla fork: persistent room/department name signs. The layout carries `SIGN_*` furniture at each
- * room's top wall, but those have no sprite asset (they never render in the furniture pass). This
- * overlay draws their department name as a fixed amber plaque pinned to the room — independent of
- * any agent, so each room is always labelled even when no staffer is standing by. Distinct amber
- * styling keeps them clearly separate from the blue per-agent activity labels (ToolOverlay).
+/** Persistent room name signs. The layout carries `SIGN_*` marker furniture at each room's top wall,
+ * but those markers have no sprite asset. This overlay draws the visible EDC payment operations
+ * labels as fixed plaques pinned to the rooms, independent of any agent status label.
  */
 const SIGN_NAMES: Record<string, string> = {
-  SIGN_AIHUB: 'AI COMMAND HUB',
-  SIGN_ENG: 'ENGINEERING LAB',
-  SIGN_MARKET: 'MARKET ANALYSIS CENTER',
-  SIGN_QUANT: 'QUANT LAB',
-  SIGN_RESEARCH: 'RESEARCH LAB',
-  SIGN_OPS: 'OPS CENTER',
-  SIGN_SEC: 'SECURITY CENTER',
-  SIGN_DATA: 'DATA CENTER',
-  SIGN_TRAIN: 'TRAINING LAB',
-  SIGN_EXECUTION: 'EXECUTION FLOOR',
-  SIGN_BACKUP: 'BACKUP ROOM',
-  SIGN_MONITOR: 'MONITORING ROOM',
-  SIGN_BOARD: 'BOARDROOM',
-  SIGN_LOUNGE: 'LOUNGE & RELAX ZONE',
+  SIGN_AIHUB: 'ORCHESTRATION HUB',
+  SIGN_ENG: 'TERMINAL OPS',
+  SIGN_MARKET: 'MERCHANT SERVICES',
+  SIGN_QUANT: 'TRANSACTION SWITCH',
+  SIGN_RESEARCH: 'INTEGRATION STUDIO',
+  SIGN_OPS: 'SETTLEMENT OPS',
+  SIGN_SEC: 'RISK & FRAUD DESK',
+  SIGN_DATA: 'KNOWLEDGE VAULT',
+  SIGN_TRAIN: 'CERTIFICATION QA',
+  SIGN_EXECUTION: 'AUTOMATION FLOOR',
+  SIGN_BACKUP: 'ARCHIVE ROOM',
+  SIGN_MONITOR: 'MONITORING NOC',
+  SIGN_BOARD: 'STRATEGY ROOM',
+  SIGN_LOUNGE: 'SUPPORT LOUNGE',
   // older HQ drafts
-  SIGN_EXEC: 'EXECUTIVE',
-  SIGN_QA: 'QA LAB',
+  SIGN_EXEC: 'OPERATIONS LEAD',
+  SIGN_QA: 'CERTIFICATION QA',
   // legacy names (older layouts)
   SIGN_REVIEW: 'REVIEW',
   SIGN_DOCS: 'DOCS',

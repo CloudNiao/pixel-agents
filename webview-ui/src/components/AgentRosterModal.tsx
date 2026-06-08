@@ -6,35 +6,35 @@ import { Direction } from '../office/types.js';
 import { Modal } from './ui/Modal.js';
 
 const AGENTS = [
-  'CEO',
-  'CIO',
-  'RISK CHIEF',
-  'PORTFOLIO',
-  'MACRO',
-  'NEWS',
-  'RESEARCH',
-  'QUANT',
-  'MARKET',
-  'WHALE',
-  'SENTIMENT',
-  'FORECAST',
-  'SCALPING',
-  'SWING',
-  'FUTURES',
-  'CRYPTO',
-  'FOREX',
-  'ARBITRAGE',
-  'EXECUTION',
-  'SECURITY',
-  'MONITORING',
-  'TRAINING',
-  'DATABASE',
-  'LOGGING',
-  'BACKUP',
-  'ANOMALY',
-  'DEEP LEARNING',
-  'SECTOR',
-  'DATA',
+  'GATEWAY LEAD',
+  'OPS LEAD',
+  'TERMINAL OPS',
+  'MERCHANT CONFIG',
+  'TRANSACTION ROUTING',
+  'AUTHORIZER',
+  'SETTLEMENT',
+  'RECONCILIATION',
+  'RISK & FRAUD',
+  'CHARGEBACK',
+  'PCI COMPLIANCE',
+  'EMV CERT',
+  'ISO8583',
+  'HOST INTEGRATION',
+  'API INTEGRATION',
+  'KEY MANAGEMENT',
+  'NOC MONITORING',
+  'INCIDENT RESPONSE',
+  'LOG ANALYTICS',
+  'REPORTING',
+  'DEVICE INVENTORY',
+  'TERMINAL PARAM',
+  'MERCHANT SUPPORT',
+  'BATCH CONTROL',
+  'REVERSAL WATCH',
+  'TIMEOUT WATCH',
+  'RELEASE QA',
+  'UAT COORDINATOR',
+  'KNOWLEDGE BASE',
   'OPTIMIZER',
 ];
 
@@ -97,14 +97,12 @@ export function AgentRosterModal({ isOpen, onClose }: AgentRosterModalProps) {
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="AI TRADING AGENT - ALL AGENTS"
+      title="PAYMENT GATEWAY AGENTS"
       zIndex={54}
       className="w-[min(96vw,1500px)] max-h-[92vh] overflow-hidden bg-pixel-hq-panel"
     >
       <div className="px-8 pb-8">
-        <div className="text-center text-sm text-white/80 mb-12">
-          TESLA MODE 3 PERFORMANCE - OFFICE AGENT AI
-        </div>
+        <div className="text-center text-sm text-white/80 mb-12">EDC OPERATIONS WORKFORCE</div>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(128px,1fr))] gap-10 overflow-auto max-h-[70vh] pr-4">
           {AGENTS.map((name, index) => (
             <AgentCard key={name} index={index} name={name} />

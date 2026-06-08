@@ -14,6 +14,7 @@ export type ServerMessage =
   | AgentSelected
   | ExistingAgents
   | AgentStatus
+  | AgentAnswer
   | AgentToolStart
   | AgentToolDone
   | AgentToolsClear
@@ -100,6 +101,12 @@ export interface AgentStatus {
 
 export type AgentActivityStatus = 'active' | 'waiting';
 
+export interface AgentAnswer {
+  type: 'agentAnswer';
+  id: number;
+  summary: string;
+}
+
 export interface AgentToolStart {
   type: 'agentToolStart';
   id: number;
@@ -144,12 +151,14 @@ export interface SubagentToolDone {
   id: number;
   parentToolId: string;
   toolId: string;
+  resultSummary?: string;
 }
 
 export interface SubagentClear {
   type: 'subagentClear';
   id: number;
   parentToolId: string;
+  resultSummary?: string;
 }
 
 export interface SubagentToolPermission {

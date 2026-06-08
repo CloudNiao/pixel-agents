@@ -154,8 +154,20 @@ function normalizeHookEvent(
       return { sessionId, event: { kind: 'turnEnd' } };
 
     case 'UserPromptSubmit':
-      // No normalized kind for user prompts yet; silently ignore.
-      return null;
+      return {
+        sessionId,
+        event: {
+          kind: 'turnStart',
+          prompt:
+            typeof raw.prompt === 'string'
+              ? raw.prompt
+              : typeof raw.user_prompt === 'string'
+                ? raw.user_prompt
+                : typeof raw.message === 'string'
+                  ? raw.message
+                  : undefined,
+        },
+      };
 
     case 'SubagentStart': {
       const agentType = typeof raw.agent_type === 'string' ? raw.agent_type : 'unknown';
