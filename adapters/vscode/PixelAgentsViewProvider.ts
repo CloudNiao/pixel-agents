@@ -89,12 +89,15 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       this.webview?.postMessage({
         type: 'agentCreated',
         id,
+        projectDir: agent.projectDir,
         folderName: agent.folderName,
         isExternal: agent.isExternal || undefined,
         isTeammate: agent.leadAgentId !== undefined || undefined,
         teammateName: agent.agentName,
         parentAgentId: agent.leadAgentId,
         teamName: agent.teamName,
+        isTeamLead: agent.isTeamLead,
+        teamUsesTmux: agent.teamUsesTmux,
         hooksOnly: agent.hooksOnly || undefined,
       });
     });

@@ -37,7 +37,7 @@ interface SessionLifecycleCallbacks {
     sessionId: string,
     transcriptPath: string | undefined,
     cwd: string,
-  ) => void;
+  ) => boolean | void;
   /** Called when /clear is detected via hooks (SessionEnd reason=clear + SessionStart source=clear). */
   onSessionClear?: (
     agentId: number,
@@ -249,15 +249,22 @@ export class HookEventHandler {
     // If a confirmation event arrives for a pending external session, create the agent first
     const pending = this.sessionRouter.confirmPending(event.session_id);
     if (pending) {
-      if (debug)
-        console.log(
-          `[Pixel Agents] Hook: ${eventName} confirmed external session ${event.session_id.slice(0, 8)}..., creating agent`,
-        );
-      this.lifecycleCallbacks.onExternalSessionDetected?.(
+      const accepted = this.lifecycleCallbacks.onExternalSessionDetected?.(
         pending.sessionId,
         pending.transcriptPath,
         pending.cwd,
       );
+      if (accepted === false) {
+        if (debug)
+          console.log(
+            `[Pixel Agents] Hook: ${eventName} ignored untracked external session ${event.session_id.slice(0, 8)}...`,
+          );
+        return;
+      }
+      if (debug)
+        console.log(
+          `[Pixel Agents] Hook: ${eventName} confirmed external session ${event.session_id.slice(0, 8)}..., creating agent`,
+        );
       // Re-process this event now that the agent exists
       this.handleEvent(_providerId, event);
       return;

@@ -20,6 +20,7 @@ import {
 } from '../../constants.js';
 import type { SubagentCharacter } from '../../hooks/useExtensionMessages.js';
 import type { OfficeState } from '../engine/officeState.js';
+import { getTeamRoleLabel } from '../teamIdentity.js';
 import type { ToolActivity } from '../types.js';
 import { CharacterState, TILE_SIZE } from '../types.js';
 
@@ -202,13 +203,14 @@ export function ToolOverlay({
 
         // Team info / identity (EDC HQ)
         const isTeamAgent = !!ch.teamName;
-        const teamRoleLabel = ch.isTeamLead ? 'LEAD' : ch.agentName || null;
+        const teamRoleLabel = getTeamRoleLabel(ch.agentName, ch.isTeamLead);
+        const subagentRoleLabel = getTeamRoleLabel(sub?.agentType);
         // Identity line: team role > sub-agent type > "BALL" for YOUR session > department for a
         // standing-by staffer > project name for other sessions
         const isOwnerSession = !isSub && !ch.teamName && ch.folderName === OWNER_PROJECT;
         const roleLabel =
           teamRoleLabel ||
-          sub?.agentType ||
+          subagentRoleLabel ||
           (isOwnerSession
             ? OWNER_NAME
             : ch.isAmbient

@@ -27,6 +27,8 @@ import {
 } from '../layout/layoutSerializer.js';
 import { findPath, getWalkableTiles, isWalkable } from '../layout/tileMap.js';
 import { getLoadedCharacterCount } from '../sprites/spriteData.js';
+import type { TeamSeatZone } from '../teamIdentity.js';
+import { getTeamSeatZone } from '../teamIdentity.js';
 import type {
   Character,
   FurnitureInstance,
@@ -73,6 +75,8 @@ const HUB_BOUNDS: SeatBounds = { minCol: 18, maxCol: 29, minRow: 2, maxRow: 9 };
 
 /** Map a dispatched agent type/name to its office department (null = no mapping). */
 export function departmentForType(type: string | undefined | null): string | null {
+  const teamZone = getTeamSeatZone(type);
+  if (teamZone && teamZone !== 'HUB') return teamZone;
   if (!type) return null;
   const t = type.toLowerCase();
   if (
@@ -176,6 +180,10 @@ export function departmentForType(type: string | undefined | null): string | nul
   )
     return 'SECURITY';
   return null;
+}
+
+function boundsForSeatZone(zone: TeamSeatZone): SeatBounds {
+  return zone === 'HUB' ? HUB_BOUNDS : DEPARTMENT_BOUNDS[zone];
 }
 
 export class OfficeState {
@@ -383,6 +391,47 @@ export class OfficeState {
     if (pcSeats.length > 0) return pcSeats[Math.floor(Math.random() * pcSeats.length)];
     if (otherSeats.length > 0) return otherSeats[Math.floor(Math.random() * otherSeats.length)];
     return null;
+  }
+
+  private isCharacterSeatedWithin(ch: Character, bounds: SeatBounds): boolean {
+    if (!ch.seatId) return false;
+    const seat = this.seats.get(ch.seatId);
+    if (!seat) return false;
+    return (
+      seat.seatCol >= bounds.minCol &&
+      seat.seatCol <= bounds.maxCol &&
+      seat.seatRow >= bounds.minRow &&
+      seat.seatRow <= bounds.maxRow
+    );
+  }
+
+  private findSeatForTeamAgent(agentName?: string, isTeamLead?: boolean): string | null {
+    const zone = getTeamSeatZone(agentName, isTeamLead);
+    if (!zone) return null;
+    const bounds = boundsForSeatZone(zone);
+    let seatId = this.findFreeSeat(bounds);
+    if (!seatId && zone !== 'HUB') {
+      seatId = this.evictAmbientStaffIn(zone);
+    }
+    return seatId;
+  }
+
+  private moveCharacterToSeat(ch: Character, seatId: string): void {
+    const seat = this.seats.get(seatId);
+    if (!seat || seat.assigned) return;
+    if (ch.seatId) {
+      const oldSeat = this.seats.get(ch.seatId);
+      if (oldSeat) oldSeat.assigned = false;
+    }
+    seat.assigned = true;
+    ch.seatId = seatId;
+    ch.tileCol = seat.seatCol;
+    ch.tileRow = seat.seatRow;
+    ch.x = seat.seatCol * TILE_SIZE + TILE_SIZE / 2;
+    ch.y = seat.seatRow * TILE_SIZE + TILE_SIZE / 2;
+    ch.dir = seat.facingDir;
+    ch.path = [];
+    ch.moveProgress = 0;
   }
 
   /**
@@ -1132,6 +1181,17 @@ export class OfficeState {
     ch.agentName = agentName;
     ch.isTeamLead = isTeamLead;
     ch.leadAgentId = leadAgentId;
+    const teamZone = getTeamSeatZone(agentName, isTeamLead);
+    if (teamZone) {
+      const bounds = boundsForSeatZone(teamZone);
+      if (!this.isCharacterSeatedWithin(ch, bounds)) {
+        const seatId = this.findSeatForTeamAgent(agentName, isTeamLead);
+        if (seatId) {
+          this.moveCharacterToSeat(ch, seatId);
+          this.restaffDepartments();
+        }
+      }
+    }
     if (isTeamLead) {
       ch.palette = 0;
       ch.hueShift = 0;

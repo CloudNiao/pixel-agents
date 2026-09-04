@@ -231,14 +231,35 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   // 6. Existing agents (either just restored, or from VS Code adapter if present)
   const agentIds: number[] = [];
   const folderNames: Record<number, string> = {};
+  const projectDirs: Record<number, string> = {};
   const externalAgents: Record<number, boolean> = {};
+  const teamMeta: Record<
+    number,
+    {
+      teamName?: string;
+      agentName?: string;
+      isTeamLead?: boolean;
+      leadAgentId?: number;
+      teamUsesTmux?: boolean;
+    }
+  > = {};
   for (const [id, agent] of store) {
     agentIds.push(id);
     if (agent.folderName) {
       folderNames[id] = agent.folderName;
     }
+    projectDirs[id] = agent.projectDir;
     if (agent.isExternal) {
       externalAgents[id] = true;
+    }
+    if (agent.teamName || agent.agentName || agent.isTeamLead !== undefined) {
+      teamMeta[id] = {
+        teamName: agent.teamName,
+        agentName: agent.agentName,
+        isTeamLead: agent.isTeamLead,
+        leadAgentId: agent.leadAgentId,
+        teamUsesTmux: agent.teamUsesTmux,
+      };
     }
   }
   const seats = adapter?.loadSeats() ?? {};
@@ -247,7 +268,9 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
     agents: agentIds,
     agentMeta: seats,
     folderNames,
+    projectDirs,
     externalAgents,
+    teamMeta,
   });
 
   // Replay current activity after characters exist on the client. This matters on reload:

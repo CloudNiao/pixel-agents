@@ -47,6 +47,18 @@ export function formatToolStatus(toolName: string, input: Record<string, unknown
   return hookProvider?.formatToolStatus(toolName, input) ?? `Using ${toolName}`;
 }
 
+function extractAgentNameFromSetting(record: Record<string, unknown>): string | undefined {
+  const setting = record.agentSetting;
+  if (typeof setting === 'string' && setting.trim()) return setting.trim();
+  if (!setting || typeof setting !== 'object') return undefined;
+  const settingRecord = setting as Record<string, unknown>;
+  for (const key of ['agentName', 'agent', 'name', 'agentType', 'agent_type']) {
+    const value = settingRecord[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
 export function processTranscriptLine(
   agentId: number,
   line: string,
@@ -86,6 +98,25 @@ export function processTranscriptLine(
         isTeamLead: agent.isTeamLead,
         leadAgentId: agent.leadAgentId,
       });
+    }
+
+    if (record.type === 'agent-setting') {
+      const agentName = extractAgentNameFromSetting(record);
+      if (agentName && agentName !== agent.agentName) {
+        agent.agentName = agentName;
+        if (debug) {
+          console.log(`[Pixel Agents] Agent ${agentId} agent setting: role=${agent.agentName}`);
+        }
+        agents.broadcast({
+          type: 'agentTeamInfo',
+          id: agentId,
+          teamName: agent.teamName,
+          agentName: agent.agentName,
+          isTeamLead: agent.isTeamLead,
+          leadAgentId: agent.leadAgentId,
+          teamUsesTmux: agent.teamUsesTmux,
+        });
+      }
     }
 
     // -- Token usage extraction from assistant records --
@@ -401,7 +432,12 @@ export function processTranscriptLine(
       // Log first occurrence of unrecognized record types to help diagnose issues
       // where Claude Code changes JSONL format. Known types we intentionally skip:
       // file-history-snapshot, queue-operation (non-enqueue), etc.
-      const knownSkippableTypes = new Set(['file-history-snapshot', 'system', 'queue-operation']);
+      const knownSkippableTypes = new Set([
+        'agent-setting',
+        'file-history-snapshot',
+        'system',
+        'queue-operation',
+      ]);
       if (!knownSkippableTypes.has(record.type)) {
         agent.seenUnknownRecordTypes.add(record.type);
         if (debug) {

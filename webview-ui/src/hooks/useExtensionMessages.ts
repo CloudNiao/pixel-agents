@@ -7,6 +7,7 @@ import { setFloorSprites } from '../office/floorTiles.js';
 import { buildDynamicCatalog } from '../office/layout/furnitureCatalog.js';
 import { migrateLayoutColors } from '../office/layout/layoutSerializer.js';
 import { setCharacterTemplates } from '../office/sprites/spriteData.js';
+import { isMarvelAgentName, isMarvelTeamProject } from '../office/teamIdentity.js';
 import {
   extractToolName,
   isSubagentToolName,
@@ -120,6 +121,7 @@ export function useExtensionMessages(
   // Track whether initial layout has been loaded (ref to avoid re-render)
   const layoutReadyRef = useRef(false);
   const subagentResultHoldTimersRef = useRef<Map<string, number>>(new Map());
+  const visibleAgentIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     const subagentResultHoldTimers = subagentResultHoldTimersRef.current;
@@ -130,11 +132,27 @@ export function useExtensionMessages(
       hueShift?: number;
       seatId?: string;
       folderName?: string;
+      projectDir?: string;
+      teamName?: string;
+      agentName?: string;
+      isTeamLead?: boolean;
+      leadAgentId?: number;
+      teamUsesTmux?: boolean;
     }> = [];
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const handler = (msg: any) => {
       const os = getOfficeState();
+      const visibleAgentIds = visibleAgentIdsRef.current;
+      const messageAgentId = typeof msg.id === 'number' ? (msg.id as number) : null;
+      if (
+        messageAgentId !== null &&
+        msg.type !== 'agentCreated' &&
+        msg.type !== 'agentClosed' &&
+        !visibleAgentIds.has(messageAgentId)
+      ) {
+        return;
+      }
 
       if (msg.type === 'providerCapabilities') {
         setProviderCapabilities({
@@ -162,6 +180,16 @@ export function useExtensionMessages(
         // Add buffered agents now that layout (and seats) are correct
         for (const p of pendingAgents) {
           os.addAgent(p.id, p.palette, p.hueShift, p.seatId, true, p.folderName);
+          if (p.teamName || p.agentName || p.isTeamLead !== undefined) {
+            os.setTeamInfo(
+              p.id,
+              p.teamName,
+              p.agentName,
+              p.isTeamLead,
+              p.leadAgentId,
+              p.teamUsesTmux,
+            );
+          }
         }
         pendingAgents = [];
         // EDC HQ: keep the office from ever looking empty — stand BALL at the HUB command desk
@@ -184,6 +212,15 @@ export function useExtensionMessages(
         const teammateName = msg.teammateName as string | undefined;
         const teammateParentId = msg.parentAgentId as number | undefined;
         const teamName = msg.teamName as string | undefined;
+        const isTeamLead = msg.isTeamLead as boolean | undefined;
+        const teamUsesTmux = msg.teamUsesTmux as boolean | undefined;
+        const projectDir = msg.projectDir as string | undefined;
+        const parentIsVisible =
+          teammateParentId !== undefined && visibleAgentIds.has(teammateParentId);
+        if (!parentIsVisible && !isMarvelTeamProject(projectDir, folderName)) {
+          return;
+        }
+        visibleAgentIds.add(id);
         setAgents((prev) => (prev.includes(id) ? prev : [...prev, id]));
         // Don't auto-select teammates (keep focus on lead)
         if (!isTeammate) {
@@ -194,19 +231,24 @@ export function useExtensionMessages(
           // but pick its own non-black palette. Palette 0 is reserved for leaders.
           const parentCh = os.characters.get(teammateParentId);
           os.addAgent(id, undefined, undefined, undefined, undefined, parentCh?.folderName);
-          // Set team metadata on the character
-          const ch = os.characters.get(id);
-          if (ch) {
-            ch.leadAgentId = teammateParentId;
-            ch.teamName = teamName ?? parentCh?.teamName;
-            ch.agentName = teammateName;
-          }
+          os.setTeamInfo(
+            id,
+            teamName ?? parentCh?.teamName,
+            teammateName,
+            false,
+            teammateParentId,
+            teamUsesTmux,
+          );
         } else {
           os.addAgent(id, undefined, undefined, undefined, undefined, folderName);
+          if (teamName || teammateName || isTeamLead !== undefined) {
+            os.setTeamInfo(id, teamName, teammateName, isTeamLead, undefined, teamUsesTmux);
+          }
         }
         saveAgentSeats(os);
       } else if (msg.type === 'agentClosed') {
         const id = msg.id as number;
+        visibleAgentIds.delete(id);
         setAgents((prev) => prev.filter((a) => a !== id));
         setSelectedAgent((prev) => (prev === id ? null : prev));
         setAgentTools((prev) => {
@@ -238,16 +280,44 @@ export function useExtensionMessages(
           { palette?: number; hueShift?: number; seatId?: string }
         >;
         const folderNames = (msg.folderNames || {}) as Record<number, string>;
+        const projectDirs = (msg.projectDirs || {}) as Record<number, string>;
+        const teamMeta = (msg.teamMeta || {}) as Record<
+          number,
+          {
+            teamName?: string;
+            agentName?: string;
+            isTeamLead?: boolean;
+            leadAgentId?: number;
+            teamUsesTmux?: boolean;
+          }
+        >;
+        const visibleIncoming = incoming.filter((id) => {
+          const t = teamMeta[id];
+          if (t?.leadAgentId !== undefined && visibleAgentIds.has(t.leadAgentId)) return true;
+          if (!isMarvelTeamProject(projectDirs[id], folderNames[id])) return false;
+          // Existing agents are replayed from persisted state after reload. Only restore
+          // real Marvel identities; old generic sessions in the Marvel-Team folder used to
+          // persist as folderName "Team" and looked like a live terminal.
+          return isMarvelAgentName(t?.agentName) || t?.isTeamLead === true;
+        });
         // Buffer agents until the first layout is loaded. On reconnect/reload the standalone
         // server sends layoutLoaded before existingAgents, so add immediately when ready.
-        for (const id of incoming) {
+        for (const id of visibleIncoming) {
+          visibleAgentIds.add(id);
           const m = meta[id];
+          const t = teamMeta[id];
           const pending = {
             id,
             palette: m?.palette,
             hueShift: m?.hueShift,
             seatId: m?.seatId,
             folderName: folderNames[id],
+            projectDir: projectDirs[id],
+            teamName: t?.teamName,
+            agentName: t?.agentName,
+            isTeamLead: t?.isTeamLead,
+            leadAgentId: t?.leadAgentId,
+            teamUsesTmux: t?.teamUsesTmux,
           };
           if (layoutReadyRef.current) {
             os.addAgent(
@@ -258,6 +328,16 @@ export function useExtensionMessages(
               true,
               pending.folderName,
             );
+            if (pending.teamName || pending.agentName || pending.isTeamLead !== undefined) {
+              os.setTeamInfo(
+                pending.id,
+                pending.teamName,
+                pending.agentName,
+                pending.isTeamLead,
+                pending.leadAgentId,
+                pending.teamUsesTmux,
+              );
+            }
           } else {
             pendingAgents.push(pending);
           }
@@ -265,7 +345,7 @@ export function useExtensionMessages(
         setAgents((prev) => {
           const ids = new Set(prev);
           const merged = [...prev];
-          for (const id of incoming) {
+          for (const id of visibleIncoming) {
             if (!ids.has(id)) {
               merged.push(id);
             }

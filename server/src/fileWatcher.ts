@@ -34,6 +34,7 @@ import {
   EXTERNAL_ADOPTION_REPLAY_BYTES,
   EXTERNAL_SCAN_INTERVAL_MS,
   EXTERNAL_STALE_CHECK_INTERVAL_MS,
+  EXTERNAL_STANDBY_TTL_MS,
   FILE_WATCHER_POLL_INTERVAL_MS,
   GLOBAL_SCAN_ACTIVE_MAX_AGE_MS,
   GLOBAL_SCAN_ACTIVE_MIN_SIZE,
@@ -1368,12 +1369,22 @@ export function startStaleExternalAgentCheck(
   hooksEnabledRef?: { current: boolean },
 ): ReturnType<typeof setInterval> {
   return setInterval(() => {
-    // When hooks are active, SessionEnd handles agent cleanup.
-    if (hooksEnabledRef?.current) return;
     const toRemove: number[] = [];
+    const now = Date.now();
 
     for (const [id, agent] of agents) {
       if (!agent.isExternal) continue;
+
+      if (hooksEnabledRef?.current) {
+        // SessionEnd handles the transition to standby (isWaiting=true) but does NOT
+        // remove the agent — it stays visible so the user can see its last work. That
+        // means this check is the only thing that ever prunes it under hooks mode;
+        // without a TTL a standby external would live for the life of the server.
+        if (agent.isWaiting && now - agent.lastDataAt > EXTERNAL_STANDBY_TTL_MS) {
+          toRemove.push(id);
+        }
+        continue;
+      }
 
       // Only despawn if the JSONL file has been deleted from disk.
       // Inactive external agents stay alive so they can resume when

@@ -495,13 +495,34 @@ export function sendExistingAgents(
 
   // Include folderName and isExternal per agent
   const folderNames: Record<number, string> = {};
+  const projectDirs: Record<number, string> = {};
   const externalAgents: Record<number, boolean> = {};
+  const teamMeta: Record<
+    number,
+    {
+      teamName?: string;
+      agentName?: string;
+      isTeamLead?: boolean;
+      leadAgentId?: number;
+      teamUsesTmux?: boolean;
+    }
+  > = {};
   for (const [id, agent] of agents) {
     if (agent.folderName) {
       folderNames[id] = agent.folderName;
     }
+    projectDirs[id] = agent.projectDir;
     if (agent.isExternal) {
       externalAgents[id] = true;
+    }
+    if (agent.teamName || agent.agentName || agent.isTeamLead !== undefined) {
+      teamMeta[id] = {
+        teamName: agent.teamName,
+        agentName: agent.agentName,
+        isTeamLead: agent.isTeamLead,
+        leadAgentId: agent.leadAgentId,
+        teamUsesTmux: agent.teamUsesTmux,
+      };
     }
   }
   console.log(
@@ -513,7 +534,9 @@ export function sendExistingAgents(
     agents: agentIds,
     agentMeta,
     folderNames,
+    projectDirs,
     externalAgents,
+    teamMeta,
   });
   // Note: sendCurrentAgentStatuses is called separately AFTER layoutLoaded
   // so that agentStatus/agentToolStart messages arrive after characters are created.
@@ -545,7 +568,7 @@ export function sendCurrentAgentStatuses(
       });
     }
     // Re-send team metadata
-    if (agent.teamName) {
+    if (agent.teamName || agent.agentName || agent.isTeamLead !== undefined) {
       webview.postMessage({
         type: 'agentTeamInfo',
         id: agentId,

@@ -6,6 +6,7 @@ import { BottomToolbar } from './components/BottomToolbar.js';
 import { ChangelogModal } from './components/ChangelogModal.js';
 import { DebugView } from './components/DebugView.js';
 import { EditActionBar } from './components/EditActionBar.js';
+import { MarvelLivePanel } from './components/MarvelLivePanel.js';
 import { MigrationNotice } from './components/MigrationNotice.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { Tooltip } from './components/Tooltip.js';
@@ -202,6 +203,16 @@ function App() {
         <>
           <ZoomControls zoom={editor.zoom} onZoomChange={editor.handleZoomChange} />
           <HqTitle />
+          <MarvelLivePanel
+            officeState={officeState}
+            agents={agents}
+            agentTools={agentTools}
+            agentStatuses={agentStatuses}
+            agentAnswers={agentAnswers}
+            subagentTools={subagentTools}
+            subagentCharacters={subagentCharacters}
+            onSelectAgent={handleSelectAgent}
+          />
 
           {/* Vignette overlay */}
           <div
@@ -386,7 +397,18 @@ function App() {
         getLayout={() => getOfficeState().getLayout() as unknown as Record<string, unknown>}
       />
 
-      <AgentRosterModal isOpen={isAgentRosterOpen} onClose={() => setIsAgentRosterOpen(false)} />
+      <AgentRosterModal
+        isOpen={isAgentRosterOpen}
+        onClose={() => setIsAgentRosterOpen(false)}
+        officeState={getOfficeState()}
+        agents={agents}
+        agentTools={agentTools}
+        agentStatuses={agentStatuses}
+        agentAnswers={agentAnswers}
+        subagentTools={subagentTools}
+        subagentCharacters={subagentCharacters}
+        onSelectAgent={handleSelectAgent}
+      />
 
       {showMigrationNotice && (
         <MigrationNotice onDismiss={() => setMigrationNoticeDismissed(true)} />

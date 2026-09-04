@@ -29,6 +29,7 @@ import { PixelAgentsServer } from './server.js';
 interface CliArgs {
   port: number;
   host: string;
+  project?: string;
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -40,12 +41,16 @@ function parseArgs(argv: string[]): CliArgs {
     } else if (argv[i] === '--host' && argv[i + 1]) {
       args.host = argv[i + 1];
       i++;
+    } else if (argv[i] === '--project' && argv[i + 1]) {
+      args.project = argv[i + 1];
+      i++;
     } else if (argv[i] === '--help') {
       console.log(`Usage: pixel-agents [options]
 
 Options:
   --port, -p <number>   Port to listen on (default: 3100)
   --host <string>       Host to bind to (default: 127.0.0.1)
+  --project <path>      Project directory whose sessions should be watched
   --help                Show this help message`);
       process.exit(0);
     }
@@ -140,7 +145,7 @@ async function main(): Promise<void> {
     }
 
     // Start scanning for external sessions (Claude running in user's terminal)
-    const cwd = process.cwd();
+    const cwd = args.project ? path.resolve(args.project) : process.cwd();
     const dirs = claudeProvider.getSessionDirs?.(cwd);
     if (dirs && dirs[0]) {
       const projectDir = dirs[0];

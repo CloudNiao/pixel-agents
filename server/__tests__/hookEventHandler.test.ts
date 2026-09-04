@@ -578,6 +578,32 @@ describe('HookEventHandler', () => {
     expect(agent?.isWaiting).toBe(true);
   });
 
+  it('confirmation event ignores pending external session when lifecycle rejects it', () => {
+    const onExternalSessionDetected = vi.fn(() => false);
+    handler.setLifecycleCallbacks({ onExternalSessionDetected });
+
+    handler.handleEvent('claude', {
+      hook_event_name: 'SessionStart',
+      session_id: 'ignored-sess',
+      source: 'startup',
+      transcript_path: '/other/project/ignored-sess.jsonl',
+      cwd: '/other/project',
+    });
+
+    handler.handleEvent('claude', {
+      hook_event_name: 'Stop',
+      session_id: 'ignored-sess',
+    });
+
+    expect(onExternalSessionDetected).toHaveBeenCalledWith(
+      'ignored-sess',
+      '/other/project/ignored-sess.jsonl',
+      '/other/project',
+    );
+    expect([...agents.values()].some((agent) => agent.sessionId === 'ignored-sess')).toBe(false);
+    expect(mockWebview.messages.some((message) => message.type === 'agentStatus')).toBe(false);
+  });
+
   // ── Resume ──────────────────────────────────────────────────
 
   it('SessionStart(source=resume) calls onSessionResume', () => {

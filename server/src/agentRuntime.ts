@@ -27,7 +27,6 @@ import {
   setTeammateRemovalCallback,
   setTeamProvider,
   startExternalSessionScanning,
-  startFileWatching,
   startStaleExternalAgentCheck,
 } from './fileWatcher.js';
 import type { HookEvent } from './hookEventHandler.js';
@@ -97,7 +96,7 @@ export class AgentRuntime {
       onExternalSessionDetected: (sessionId, transcriptPath, cwd) => {
         const projectDir = transcriptPath ? path.dirname(transcriptPath) : cwd;
         if (!isTrackedProjectDir(projectDir) && !this.watchAllSessions.current) {
-          return;
+          return false;
         }
         adoptExternalSessionFromHook(
           sessionId,
@@ -113,6 +112,7 @@ export class AgentRuntime {
           () => this.store.persist(),
           (agent) => this.registerAgent(agent.sessionId, agent.id),
         );
+        return true;
       },
       onSessionClear: (agentId, newSessionId, newTranscriptPath) => {
         if (newTranscriptPath) {
@@ -169,8 +169,20 @@ export class AgentRuntime {
           this.removeTeammates(agentId);
         }
         if (agent.isExternal) {
-          this.unregisterAgent(agent.sessionId);
-          this.removeAgent(agentId);
+          // Standalone external sessions often come from a terminal or one-shot CLI process.
+          // Keep the character visible as standby after SessionEnd so the user can still see
+          // the last Marvel agent and its latest work; external agents are pruned on restart.
+          agent.isWaiting = true;
+          agent.permissionSent = false;
+          agent.hadToolsInTurn = false;
+          agent.activeToolIds.clear();
+          agent.activeToolStatuses.clear();
+          agent.activeToolNames.clear();
+          agent.activeSubagentToolIds.clear();
+          agent.activeSubagentToolNames.clear();
+          this.store.broadcast({ type: 'agentToolsClear', id: agentId });
+          this.store.broadcast({ type: 'agentStatus', id: agentId, status: 'waiting' });
+          this.store.persist();
         }
       },
     });
@@ -330,84 +342,28 @@ export class AgentRuntime {
     if (persisted.length === 0) return;
 
     let maxId = 0;
+    let prunedExternalCount = 0;
 
     for (const p of persisted) {
-      if (!p.isExternal) continue;
-      try {
-        if (!fs.existsSync(p.jsonlFile)) continue;
-      } catch {
-        continue;
-      }
-      if (this.store.has(p.id)) {
-        this.knownJsonlFiles.add(p.jsonlFile);
+      if (!p.isExternal) {
         if (p.id > maxId) maxId = p.id;
         continue;
       }
-
-      const agent: AgentState = {
-        id: p.id,
-        sessionId: p.sessionId || path.basename(p.jsonlFile, '.jsonl'),
-        terminalRef: undefined,
-        isExternal: true,
-        projectDir: p.projectDir,
-        jsonlFile: p.jsonlFile,
-        fileOffset: 0,
-        lineBuffer: '',
-        activeToolIds: new Set(),
-        activeToolStatuses: new Map(),
-        activeToolNames: new Map(),
-        activeSubagentToolIds: new Map(),
-        activeSubagentToolNames: new Map(),
-        backgroundAgentToolIds: new Set(),
-        isWaiting: false,
-        permissionSent: false,
-        hadToolsInTurn: false,
-        lastDataAt: 0,
-        linesProcessed: 0,
-        seenUnknownRecordTypes: new Set(),
-        folderName: p.folderName,
-        hookDelivered: false,
-        inputTokens: 0,
-        outputTokens: 0,
-        teamName: p.teamName,
-        agentName: p.agentName,
-        isTeamLead: p.isTeamLead,
-        leadAgentId: p.leadAgentId,
-        teamUsesTmux: p.teamUsesTmux,
-      };
-
-      this.store.set(p.id, agent);
-      this.knownJsonlFiles.add(p.jsonlFile);
-
-      try {
-        const stat = fs.statSync(p.jsonlFile);
-        agent.fileOffset = stat.size;
-        startFileWatching(
-          p.id,
-          p.jsonlFile,
-          this.store,
-          this.fileWatchers,
-          this.pollingTimers,
-          this.waitingTimers,
-          this.permissionTimers,
-        );
-      } catch {
-        /* ignore stat errors on restore */
-      }
-
-      this.registerAgent(agent.sessionId, agent.id);
-
+      // Standalone external agents are hook-discovered live processes, not durable
+      // terminal bindings. Restoring them after a server restart revives completed
+      // transcripts as if they were still working.
+      prunedExternalCount++;
       if (p.id > maxId) maxId = p.id;
-      console.log(
-        `[Pixel Agents] Restored external agent ${p.id} -> ${path.basename(p.jsonlFile)}`,
-      );
     }
 
     if (maxId >= this.store.nextAgentId.current) {
       this.store.nextAgentId.current = maxId + 1;
     }
 
-    this.store.persist();
+    if (prunedExternalCount > 0) {
+      console.log(`[Pixel Agents] Pruned ${prunedExternalCount} persisted external agent(s)`);
+      this.store.persist();
+    }
   }
 
   // ── Cleanup ──
